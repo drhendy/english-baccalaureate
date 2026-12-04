@@ -1,0 +1,170 @@
+@import url("https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap");
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ===== نظام تصميم منصة الإنجليزي — بكالوريا ثانية ثانوي =====
+   الهوية: كحلي عميق (ثقة واستقرار) + أزرق (تعلّم) + ذهبي (تفوق وتميّز)
+   على خلفية فاتحة هادئة. خط Cairo للعناوين وTajawal للنصوص. */
+
+:root {
+  --navy: #0b2a5b;
+  --navy-deep: #071d40;
+  --blue: #0057d9;
+  --blue-bright: #0b6cff;
+  --gold: #f2b705;
+  --gold-deep: #c78d02;
+  --ink: #12233d;
+  --muted: #5b6b82;
+  --surface: #f6f8fc;
+  --line: #e3e9f2;
+  --success: #15803d;
+  --success-bg: #f0fdf4;
+  --warn-bg: #fffbeb;
+  --warn-line: #fcd34d;
+  --danger: #b91c1c;
+  --danger-bg: #fef2f2;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: "Cairo", "Tajawal", "Segoe UI", Tahoma, Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.8;
+  color: var(--ink);
+  background: var(--surface);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  font-family: "Cairo", "Tajawal", "Segoe UI", Tahoma, sans-serif;
+  line-height: 1.5;
+}
+
+::selection {
+  background: var(--gold);
+  color: var(--navy-deep);
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue-bright);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@layer components {
+  /* ---- أزرار ---- */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-base font-bold transition-all;
+  }
+  .btn-primary {
+    @apply btn bg-brand-600 text-white shadow-card hover:bg-brand-700 hover:shadow-lift;
+  }
+  .btn-gold {
+    @apply btn bg-gold-400 text-brand-950 shadow-card hover:bg-gold-300 hover:shadow-lift;
+  }
+  .btn-outline {
+    @apply btn border-2 border-brand-600 bg-white text-brand-700 hover:bg-brand-50;
+  }
+  .btn-ghost {
+    @apply btn border border-slate-300 bg-white text-slate-700 hover:border-brand-600 hover:text-brand-700;
+  }
+  .btn-success {
+    @apply btn bg-green-600 text-white hover:bg-green-700;
+  }
+  .btn-warn {
+    @apply btn bg-amber-500 text-white hover:bg-amber-600;
+  }
+
+  /* ---- بطاقات وأقسام ---- */
+  .card {
+    @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-card;
+  }
+  .card-hover {
+    @apply card transition-all hover:-translate-y-0.5 hover:border-brand-500 hover:shadow-lift;
+  }
+  .card-navy {
+    @apply rounded-2xl bg-brand-900 p-6 text-white shadow-card md:p-8;
+  }
+  .section-head {
+    @apply mb-4;
+  }
+  .eyebrow {
+    @apply mb-1 block text-sm font-extrabold tracking-wide text-brand-600;
+  }
+  .section-title {
+    @apply text-2xl font-black text-brand-900 md:text-3xl;
+  }
+  .section-sub {
+    @apply mt-1 text-base leading-8 text-muted;
+  }
+
+  /* ---- شارات وشرائح ---- */
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold;
+  }
+  .badge-brand {
+    @apply badge bg-brand-50 text-brand-700;
+  }
+  .badge-gold {
+    @apply badge bg-gold-100 text-gold-600;
+  }
+  .badge-free {
+    @apply badge bg-green-100 text-green-800;
+  }
+  .badge-lock {
+    @apply badge bg-slate-100 text-slate-600;
+  }
+  .chip {
+    @apply inline-block rounded-full bg-brand-50 px-3 py-1 text-sm font-bold text-brand-800;
+  }
+
+  /* ---- بطاقات إحصائيات وشريط تقدم ---- */
+  .stat-card {
+    @apply card text-center;
+  }
+  .stat-value {
+    @apply mt-1 text-4xl font-black text-brand-700;
+  }
+  .stat-label {
+    @apply mt-1 text-sm font-bold text-muted;
+  }
+  .progress-track {
+    @apply mt-3 h-3 w-full overflow-hidden rounded-full bg-slate-200;
+  }
+  .progress-fill {
+    @apply h-full rounded-full bg-brand-600 transition-all;
+  }
+  .progress-fill-gold {
+    @apply h-full rounded-full bg-gold-400 transition-all;
+  }
+
+  /* ---- خطوات الرحلة ---- */
+  .step-num {
+    @apply flex h-12 w-12 items-center justify-center rounded-full bg-brand-900 text-lg font-black text-gold-400;
+  }
+
+  /* ---- بطاقات الأسعار ---- */
+  .plan-card {
+    @apply relative flex flex-col rounded-2xl border-2 border-slate-200 bg-white p-6 text-center shadow-card transition-all hover:-translate-y-1 hover:shadow-lift;
+  }
+  .plan-featured {
+    @apply plan-card border-gold-400 bg-amber-50/60 ring-2 ring-gold-400;
+  }
+  .plan-price {
+    @apply mt-2 text-4xl font-black text-brand-700;
+  }
+
+  /* ---- حقول الإدخال ---- */
+  .input {
+    @apply w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base font-bold text-ink placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100;
+  }
+
+  /* ---- جداول/قوائم بسيطة ---- */
+  .row-item {
+    @apply flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-4 py-3 text-sm;
+  }
+}

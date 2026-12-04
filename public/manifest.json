@@ -1,0 +1,19 @@
+{
+  "background_color": "#f6f8fc",
+  "description": "منصة تعليم اللغة الإنجليزية لطلاب ثانية ثانوي نظام البكالوريا: شرح وتدريب وتقييم ومراجعة وتفاعل.",
+  "dir": "rtl",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "/icon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "lang": "ar",
+  "name": "منصة الإنجليزي — بكالوريا ثانية ثانوي",
+  "short_name": "بكالوريا إنجليزي",
+  "start_url": "/",
+  "theme_color": "#0b2a5b"
+}
