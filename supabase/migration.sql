@@ -158,6 +158,29 @@ create table if not exists public.teacher_reviews (
 );
 alter table public.teacher_reviews enable row level security;
 
+-- ===================== custom lessons (دروس يضيفها المعلم) =====================
+-- دور teacher مسموح أصلًا في profiles: check (role in ('student','teacher','admin')).
+-- الدروس الجديدة للمعلم تُحفظ هنا (لا في جدول lessons الثابت الموثق من الكتب).
+create table if not exists public.custom_lessons (
+  id text primary key,
+  unit_id text not null,
+  title_en text not null,
+  title_ar text not null,
+  summary text not null default '',
+  video_url text not null default '',
+  video_minutes text not null default '5–10 دقائق',
+  created_by text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.custom_lessons enable row level security;
+drop policy if exists "Custom lessons public read" on public.custom_lessons;
+create policy "Custom lessons public read" on public.custom_lessons for select using (true);
+drop policy if exists "Custom lessons teacher admin write" on public.custom_lessons;
+create policy "Custom lessons teacher admin write" on public.custom_lessons
+  for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')));
+
 -- ===================== storage (فيديوهات المعلم) =====================
 -- أنشئ bucket باسم lesson-videos من: Storage ← Create bucket ← lesson-videos (public).
 -- ثم ارفع فيديوهات الدروس إليه من لوحة المعلم بعد تفعيل Supabase.

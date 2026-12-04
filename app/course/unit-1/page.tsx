@@ -1,6 +1,36 @@
+"use client";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { UNIT_1, WEEKLY_MODELS, STORY, BOOKS_PENDING } from "../../../lib/data";
+import { listLessons, type CustomLesson } from "../../../lib/store";
 import { BooksNotice } from "../../../components/ui";
+
+// دروس المعلم تُحفظ في مخزن المتصفح، فتُقرأ بعد تحميل الصفحة
+// (لتفادي اختلاف العرض بين الخادم والمتصفح).
+function TeacherLessons() {
+  const [lessons, setLessons] = useState<CustomLesson[]>([]);
+  useEffect(() => { setLessons(listLessons("unit-1")); }, []);
+  if (lessons.length === 0) return null;
+  return (
+    <section>
+      <h2 className="text-xl font-black">دروس أضافها المعلم</h2>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        {lessons.map((l) => (
+          <div key={l.id} className="card border-2 border-gold-400">
+            <span className="badge-gold">أضافه المعلم</span>
+            <p className="mt-2 font-black">{l.titleEn}</p>
+            <p className="text-sm text-slate-600">{l.titleAr}</p>
+            <p className="mt-1 text-sm leading-7 text-slate-700">{l.summary}</p>
+            <p className="mt-1 text-sm text-slate-500">فيديو {l.videoMinutes}</p>
+            {l.videoUrl && (
+              <a href={l.videoUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block btn-primary px-4 py-2 text-sm">شاهد فيديو الشرح</a>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export default function Unit1Page() {
   return (
@@ -26,6 +56,8 @@ export default function Unit1Page() {
           ))}
         </div>
       </section>
+
+      <TeacherLessons />
 
       <section className="grid gap-4 md:grid-cols-2">
         <div className="card">

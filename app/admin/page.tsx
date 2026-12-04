@@ -1,11 +1,16 @@
 "use client";
 import { useState } from "react";
 import { SectionHead, StatCard, useUser } from "../../components/ui";
-import { listUsers, listPayments, listEnrollments, listCodes, stats, setRole, type Role } from "../../lib/store";
+import { listUsers, listPayments, listEnrollments, listCodes, stats, setRole, createTeacherAccount, type Role } from "../../lib/store";
 
 export default function AdminPage() {
   const user = useUser();
   const [refresh, setRefresh] = useState(0);
+  const [tName, setTName] = useState("");
+  const [tEmail, setTEmail] = useState("");
+  const [tPhone, setTPhone] = useState("");
+  const [tPass, setTPass] = useState("");
+  const [tMsg, setTMsg] = useState("");
   if (!user) return <p className="font-bold">سجّل الدخول بحساب الإدارة أولًا.</p>;
   if (user.role !== "admin") {
     return (
@@ -44,7 +49,35 @@ export default function AdminPage() {
 
       <section className="card">
         <SectionHead eyebrow="الأدوار" title="المستخدمون والأدوار" sub="الإدارة ترفع حسابًا إلى «معلم» — حساب المعلم الواحد يُنشأ هنا بعد إنشاء حسابه." />
-        <ul className="space-y-2 text-sm font-bold">
+        <div className="rounded-2xl border-2 border-gold-400 bg-amber-50/60 p-4">
+          <h3 className="text-lg font-black text-brand-900">إنشاء حساب معلم</h3>
+          <p className="mt-1 text-sm font-bold text-muted">
+            حساب المعلم الواحد للدكتور نفسه — يُنشأ من هنا فقط (الإدارة)، ولا يوجد إنشاء حساب معلم من صفحة التسجيل العامة.
+            بعد إنشائه يدخل المعلم من صفحة الدخول (/login) ثم تفتح له لوحة المعلم (/teacher) بصلاحياته كاملة.
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const res = await createTeacherAccount(tName, tEmail, tPhone, tPass);
+              if (res.ok) {
+                setTMsg(`تم إنشاء حساب المعلم «${tName.trim()}» (${tEmail.trim().toLowerCase()}) — يقدر يدخل دلوقتي من /login.`);
+                setTName(""); setTEmail(""); setTPhone(""); setTPass("");
+                setRefresh((r) => r + 1);
+              } else {
+                setTMsg(res.error ?? "تعذّر إنشاء الحساب.");
+              }
+            }}
+            className="mt-3 grid gap-3 md:grid-cols-2"
+          >
+            <input value={tName} onChange={(e) => setTName(e.target.value)} placeholder="اسم المعلم" className="input" required />
+            <input value={tEmail} onChange={(e) => setTEmail(e.target.value)} placeholder="البريد الإلكتروني" type="email" dir="ltr" className="input" required />
+            <input value={tPhone} onChange={(e) => setTPhone(e.target.value)} placeholder="التليفون" dir="ltr" className="input" />
+            <input value={tPass} onChange={(e) => setTPass(e.target.value)} placeholder="كلمة المرور (6 أحرف على الأقل)" type="password" dir="ltr" className="input" required />
+            <button className="btn-primary md:col-span-2">إنشاء حساب المعلم</button>
+          </form>
+          {tMsg && <p className="mt-3 text-sm font-black text-brand-800">{tMsg}</p>}
+        </div>
+        <ul className="mt-4 space-y-2 text-sm font-bold">
           {users.map((u) => (
             <li key={u.id} className="row-item">
               <span>{u.name} — {u.email} — {u.role}</span>

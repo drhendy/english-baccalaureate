@@ -3,6 +3,7 @@
 // محلي آمن، وعند ضبط متغيرات البيئة وتشغيل supabase/migration.sql
 // تُحفظ الحسابات والتقدم والنتائج والمدفوعات والأكواد في Supabase.
 // لا تُحفظ كلمات مرور صريحة أبدًا — تُحفظ بصمتها فقط.
+import { UNIT_1, STORY, WEEKLY_MODELS } from "./data";
 
 export type Role = "student" | "teacher" | "admin";
 
@@ -66,6 +67,20 @@ export type Review = {
   createdAt: string;
 };
 
+// درس يضيفه المعلم بنفسه — يُحفظ في المخزن المحلي (ولاحقًا في Supabase)،
+// ولا يُكتب في lib/data.ts حتى لا يختلط بالمحتوى التعليمي الموثق من الكتب.
+export type CustomLesson = {
+  id: string;
+  unitId: string;
+  titleEn: string;
+  titleAr: string;
+  summary: string;
+  videoUrl: string;
+  videoMinutes: string;
+  createdBy: string;
+  createdAt: string;
+};
+
 export const ADMIN_EMAIL = "drhendy1@gmail.com";
 const KEY = "bacaloria-eng-v1";
 const DEVICE_KEY = "bacaloria-eng-device";
@@ -78,11 +93,12 @@ type DB = {
   payments: Payment[];
   results: QuizResult[];
   reviews: Review[];
+  customLessons: CustomLesson[];
   completedLessons: Record<string, string[]>; // email -> lessonIds
 };
 
 function emptyDB(): DB {
-  return { users: [], sessionEmail: null, enrollments: [], codes: [], payments: [], results: [], reviews: [], completedLessons: {} };
+  return { users: [], sessionEmail: null, enrollments: [], codes: [], payments: [], results: [], reviews: [], customLessons: [], completedLessons: {} };
 }
 
 export function loadDB(): DB {
@@ -144,6 +160,29 @@ export async function signUp(name: string, email: string, phone: string, pass: s
   };
   db.users.push(user);
   db.sessionEmail = clean;
+  saveDB(db);
+  return { ok: true };
+}
+
+// إنشاء حساب معلم — من لوحة الإدارة فقط، وليس من صفحة التسجيل العامة.
+// حساب المعلم الواحد للدكتور نفسه. لا يغيّر الجلسة الحالية (جلسة الإدارة).
+export async function createTeacherAccount(name: string, email: string, phone: string, pass: string): Promise<{ ok: boolean; error?: string }> {
+  const db = loadDB();
+  const clean = email.trim().toLowerCase();
+  if (!name.trim()) return { ok: false, error: "اكتب اسم المعلم أولًا." };
+  if (!clean.includes("@")) return { ok: false, error: "اكتب بريدًا صحيحًا." };
+  if (db.users.some((u) => u.email === clean)) return { ok: false, error: "هذا البريد مسجل بالفعل — استخدم بريدًا آخر أو ارفع الحساب من القائمة." };
+  if (pass.length < 6) return { ok: false, error: "كلمة المرور 6 أحرف على الأقل." };
+  const user: User & { passHash: string } = {
+    id: `u-${Date.now().toString(36)}`,
+    name: name.trim(),
+    email: clean,
+    phone: phone.trim(),
+    role: "teacher",
+    createdAt: new Date().toISOString(),
+    passHash: await hashPass(pass),
+  };
+  db.users.push(user);
   saveDB(db);
   return { ok: true };
 }
@@ -280,9 +319,56 @@ export function resultsFor(email: string): QuizResult[] {
   return loadDB().results.filter((r) => r.userEmail === email);
 }
 
+// ---------- دروس المعلم المضافة ----------
+// درس جديد يضيفه المعلم من لوحته — يُحفظ في المخزن ويظهر في صفحة الوحدة
+// بعلامة «أضافه المعلم»، ولا يمس المحتوى الثابت الموثق في lib/data.ts.
+export function addLesson(l: Omit<CustomLesson, "id" | "createdAt">): CustomLesson {
+  const db = loadDB();
+  const full: CustomLesson = { ...l, id: `cl-${Date.now().toString(36)}`, createdAt: new Date().toISOString() };
+  db.customLessons.push(full);
+  saveDB(db);
+  return full;
+}
+
+export function listLessons(unitId?: string): CustomLesson[] {
+  const all = loadDB().customLessons ?? [];
+  return unitId ? all.filter((l) => l.unitId === unitId) : all;
+}
+
 // ---------- مراجعة المعلم للمحتوى ----------
 export function listReviews(): Review[] {
   return loadDB().reviews;
+}
+
+// قائمة مراجعة كل محتوى المقرر — يراجعها المعلم عنصرًا عنصرًا من لوحته:
+// لكل درس (الملخص، نص القراءة، صور الشروح، بنك الأسئلة، الاختبار التفاعلي،
+// سؤال JRE، الواجب المنزلي)، وللوحدة (التقييم الأسبوعي A/B/C واختبار الوحدة)،
+// وللقصة (ملخص الفصل الأول وأسئلته وأسئلة JRE).
+export type ReviewItem = { id: string; title: string };
+
+export function teacherReviewItems(): ReviewItem[] {
+  const items: ReviewItem[] = [];
+  for (const l of UNIT_1.lessons) {
+    items.push(
+      { id: `${l.id}-summary`, title: `ملخص الدرس — ${l.titleEn}` },
+      { id: `${l.id}-reading`, title: `نص القراءة — ${l.titleEn}` },
+      { id: `${l.id}-images`, title: `صور شروح — ${l.titleEn}` },
+      { id: `${l.id}-bank`, title: `بنك أسئلة — ${l.titleEn}` },
+      { id: `${l.id}-quiz`, title: `اختبار تفاعلي — ${l.titleEn}` },
+      { id: `${l.id}-jre`, title: `سؤال JRE — ${l.titleEn}` },
+      { id: `${l.id}-homework`, title: `الواجب المنزلي — ${l.titleEn}` },
+    );
+  }
+  for (const m of WEEKLY_MODELS) {
+    items.push({ id: `weekly-${m.id}`, title: `التقييم الأسبوعي — ${m.title}` });
+  }
+  items.push({ id: "unit-1-test", title: "اختبار الوحدة الأولى — 10 أسئلة" });
+  items.push(
+    { id: "story-ch1-summary", title: `ملخص القصة — ${STORY.title}` },
+    { id: "story-ch1-questions", title: "أسئلة القصة التلخيصية — الفصل الأول" },
+    { id: "story-ch1-jre", title: "أسئلة JRE للقصة — الفصل الأول" },
+  );
+  return items;
 }
 
 export function setReview(itemId: string, itemTitle: string, status: "approved" | "changes", note: string, by: string) {
