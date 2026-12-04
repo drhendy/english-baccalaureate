@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { SectionHead, StatCard, useUser } from "../../components/ui";
 import { UNIT_1 } from "../../lib/data";
-import { listUsers, setReview, listReviews, teacherReviewItems, addLesson, listLessons, type Review } from "../../lib/store";
+import { supabaseConfigured } from "../../lib/supabase";
+import { listUsers, setReview, listReviews, teacherReviewItems, addLesson, listLessons, uploadLessonVideo, type Review } from "../../lib/store";
 
 function listResults() {
   return (typeof window === "undefined" ? [] : JSON.parse(localStorage.getItem("bacaloria-eng-v1") ?? "{}").results ?? []) as { userEmail: string; quizId: string; percent: number }[];
@@ -29,6 +30,12 @@ export default function TeacherPage() {
   const [videoUrl, setVideoUrl] = useState("");
   const [videoMinutes, setVideoMinutes] = useState("");
   const [lessonMsg, setLessonMsg] = useState("");
+  // رفع فيديو شرح — رفع فعلي إلى Supabase Storage (bucket lesson-videos).
+  const [uploadLessonId, setUploadLessonId] = useState(UNIT_1.lessons[0]?.id ?? "lesson-1");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadMsg, setUploadMsg] = useState("");
+  const [uploadedUrl, setUploadedUrl] = useState("");
 
   const reviews = listReviews();
   const statusOf = (id: string): Review | undefined => reviews.find((r) => r.itemId === id);
@@ -120,17 +127,50 @@ export default function TeacherPage() {
       </section>
 
       <section className="card">
-        <SectionHead eyebrow="رفع المحتوى" title="رفع درس شرح جديد (فيديو)" sub="ارفع فيديو الشرح للدرس من جهازك. التخزين الحقيقي للفيديو يحتاج Supabase Storage (bucket) — يُفعّل بعد ضبط Supabase. في الوضع الحالي يُسجَّل عنوان الدرس وملاحظاتك، ويظهر الدرس بعلامة «فيديو المعلم بانتظار الرفع»." />
+        <SectionHead eyebrow="رفع المحتوى" title="رفع درس شرح جديد (فيديو)" sub="ارفع فيديو الشرح للدرس من جهازك — يُحفظ فورًا في Supabase Storage (bucket lesson-videos) ويُسجَّل رابطه على الدرس. من دون ضبط Supabase يظهر تنبيه واضح ولا يُرفع شيء." />
+        {!supabaseConfigured() && (
+          <p className="mb-3 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm font-black text-amber-800">
+            ⚠️ رفع الفيديو متوقف الآن: Supabase غير مضبوط بعد. فعّل Supabase وأنشئ bucket باسم lesson-videos (الخطوات خطوة بخطوة في README.md)، ثم أعد النشر وارفع من هنا.
+          </p>
+        )}
         <form
-          onSubmit={(e) => { e.preventDefault(); alert("تم تسجيل طلب رفع الدرس — فعّل Supabase Storage لرفع الفيديو فعليًا."); }}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!uploadFile) { setUploadMsg("اختار ملف فيديو أولًا."); return; }
+            if (!supabaseConfigured()) {
+              setUploadMsg("Supabase غير مضبوط بعد — فعّل Supabase وأنشئ bucket باسم lesson-videos أولًا (الخطوات في README). الفيديو لم يُرفع.");
+              return;
+            }
+            setUploading(true);
+            setUploadMsg("");
+            setUploadedUrl("");
+            const res = await uploadLessonVideo(uploadFile, uploadLessonId);
+            setUploading(false);
+            if (res.ok) {
+              setUploadedUrl(res.url ?? "");
+              setUploadMsg(`تم رفع الفيديو بنجاح — محفوظ في التخزين وسُجِّل رابطه على الدرس.`);
+              setUploadFile(null);
+            } else {
+              setUploadMsg(res.error ?? "تعذّر رفع الفيديو.");
+            }
+          }}
           className="grid gap-3 md:grid-cols-3"
         >
-          <select className="input" required>
+          <select value={uploadLessonId} onChange={(e) => setUploadLessonId(e.target.value)} className="input" required>
             {UNIT_1.lessons.map((l) => <option key={l.id} value={l.id}>{l.titleEn}</option>)}
           </select>
-          <input type="file" accept="video/*" className="input" />
-          <button className="btn-primary">تسجيل رفع الفيديو</button>
+          <input
+            type="file"
+            accept="video/*"
+            className="input"
+            onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+          />
+          <button className="btn-primary" disabled={uploading}>{uploading ? "جارٍ الرفع…" : "رفع الفيديو"}</button>
         </form>
+        {uploadMsg && <p className="mt-3 text-sm font-black text-brand-800">{uploadMsg}</p>}
+        {uploadedUrl && (
+          <p className="mt-2 break-all text-sm font-bold text-muted" dir="ltr">{uploadedUrl}</p>
+        )}
       </section>
 
       {/* ===== زر مراجعة المعلم — كل محتوى المقرر ===== */}

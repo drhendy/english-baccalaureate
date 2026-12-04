@@ -184,3 +184,136 @@ create policy "Custom lessons teacher admin write" on public.custom_lessons
 -- ===================== storage (فيديوهات المعلم) =====================
 -- أنشئ bucket باسم lesson-videos من: Storage ← Create bucket ← lesson-videos (public).
 -- ثم ارفع فيديوهات الدروس إليه من لوحة المعلم بعد تفعيل Supabase.
+
+-- ===================== إضافات الربط الفعلي (4 ديسمبر 2026) =====================
+-- تُشغَّل مع الملف كاملًا أو وحدها بعد التشغيل الأول — كلها if not exists
+-- ولا تكسر أي جدول أو سياسة قائمة. بدونها ترفض Supabase الكتابة من المتصفح
+-- (RLS مفعّل على الجداول بلا سياسات إدخال)، فيبقى التطبيق في الوضع المحلي.
+
+-- مراجعة واحدة لكل عنصر محتوى (تُحدَّث بدل التكرار).
+create unique index if not exists teacher_reviews_item_id_key
+  on public.teacher_reviews (item_id);
+
+-- ---- profiles: الإدارة تعدّل الأدوار ----
+drop policy if exists "Profiles admin write" on public.profiles;
+create policy "Profiles admin write" on public.profiles
+  for update to authenticated
+  using (exists (select 1 from public.admins where email = (auth.jwt() ->> 'email')))
+  with check (exists (select 1 from public.admins where email = (auth.jwt() ->> 'email')));
+
+-- ---- courses / units / lessons: كتابة للمعلم والإدارة فقط ----
+drop policy if exists "Courses teacher admin write" on public.courses;
+create policy "Courses teacher admin write" on public.courses
+  for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')));
+drop policy if exists "Units teacher admin write" on public.units;
+create policy "Units teacher admin write" on public.units
+  for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')));
+drop policy if exists "Lessons teacher admin write" on public.lessons;
+create policy "Lessons teacher admin write" on public.lessons
+  for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')));
+
+-- ---- enrollments: إدخال لصاحب الاشتراك، وقراءة له وللمعلم والإدارة ----
+drop policy if exists "Enrollments own read" on public.enrollments;
+create policy "Enrollments own read" on public.enrollments
+  for select to authenticated using (
+    auth.uid() = user_id
+    or user_email = (auth.jwt() ->> 'email')
+    or exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin'))
+  );
+drop policy if exists "Enrollments own insert" on public.enrollments;
+create policy "Enrollments own insert" on public.enrollments
+  for insert to authenticated
+  with check (auth.uid() = user_id or user_email = (auth.jwt() ->> 'email'));
+
+-- ---- access codes: إدخال وتثبيت جهاز لصاحب الكود، وقراءة له وللمعلم والإدارة ----
+drop policy if exists "Codes own read" on public.access_codes;
+create policy "Codes own read" on public.access_codes
+  for select to authenticated using (
+    owner_email = (auth.jwt() ->> 'email')
+    or exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin'))
+  );
+drop policy if exists "Codes own insert" on public.access_codes;
+create policy "Codes own insert" on public.access_codes
+  for insert to authenticated
+  with check (owner_email = (auth.jwt() ->> 'email'));
+drop policy if exists "Codes own update" on public.access_codes;
+create policy "Codes own update" on public.access_codes
+  for update to authenticated
+  using (owner_email = (auth.jwt() ->> 'email'))
+  with check (owner_email = (auth.jwt() ->> 'email'));
+
+-- ---- payments: إدخال لصاحب الدفعة، وقراءة له وللمعلم والإدارة ----
+drop policy if exists "Payments own read" on public.payments;
+create policy "Payments own read" on public.payments
+  for select to authenticated using (
+    user_email = (auth.jwt() ->> 'email')
+    or exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin'))
+  );
+drop policy if exists "Payments own insert" on public.payments;
+create policy "Payments own insert" on public.payments
+  for insert to authenticated
+  with check (user_email = (auth.jwt() ->> 'email'));
+
+-- ---- quiz results: إدخال لصاحب النتيجة، وقراءة له وللمعلم والإدارة ----
+drop policy if exists "Quiz results own read" on public.quiz_results;
+create policy "Quiz results own read" on public.quiz_results
+  for select to authenticated using (
+    user_email = (auth.jwt() ->> 'email')
+    or exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin'))
+  );
+drop policy if exists "Quiz results own insert" on public.quiz_results;
+create policy "Quiz results own insert" on public.quiz_results
+  for insert to authenticated
+  with check (user_email = (auth.jwt() ->> 'email'));
+
+-- ---- lesson progress: إدخال/تحديث لصاحب التقدم، وقراءة له وللمعلم والإدارة ----
+drop policy if exists "Lesson progress own read" on public.lesson_progress;
+create policy "Lesson progress own read" on public.lesson_progress
+  for select to authenticated using (
+    user_email = (auth.jwt() ->> 'email')
+    or exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin'))
+  );
+drop policy if exists "Lesson progress own write" on public.lesson_progress;
+create policy "Lesson progress own write" on public.lesson_progress
+  for all to authenticated
+  using (user_email = (auth.jwt() ->> 'email'))
+  with check (user_email = (auth.jwt() ->> 'email'));
+
+-- ---- teacher reviews: قراءة للمسجَّلين، وكتابة للمعلم والإدارة فقط ----
+drop policy if exists "Teacher reviews read" on public.teacher_reviews;
+create policy "Teacher reviews read" on public.teacher_reviews
+  for select to authenticated using (true);
+drop policy if exists "Teacher reviews teacher admin write" on public.teacher_reviews;
+create policy "Teacher reviews teacher admin write" on public.teacher_reviews
+  for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')));
+
+-- ---- storage: إنشاء bucket lesson-videos (عام للقراءة) وسياساته ----
+insert into storage.buckets (id, name, public)
+  values ('lesson-videos', 'lesson-videos', true)
+  on conflict (id) do nothing;
+
+-- قراءة عامة للفيديوهات (روابط عامة تُعرض للطلاب).
+drop policy if exists "lesson-videos public read" on storage.objects;
+create policy "lesson-videos public read" on storage.objects
+  for select using (bucket_id = 'lesson-videos');
+
+-- رفع/تعديل/حذف للمعلم والإدارة فقط.
+drop policy if exists "lesson-videos teacher admin write" on storage.objects;
+create policy "lesson-videos teacher admin write" on storage.objects
+  for all to authenticated
+  using (
+    bucket_id = 'lesson-videos'
+    and exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin'))
+  )
+  with check (
+    bucket_id = 'lesson-videos'
+    and exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin'))
+  );

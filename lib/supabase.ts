@@ -13,6 +13,11 @@ export function supabaseConfigured(): boolean {
   );
 }
 
+/** وضع التشغيل الحالي: «supabase» عند ضبط المفاتيح، وإلا «local-demo». */
+export function supabaseMode(): "supabase" | "local-demo" {
+  return supabaseConfigured() ? "supabase" : "local-demo";
+}
+
 let client: SupabaseClient | null | undefined;
 
 export function getSupabase(): SupabaseClient | null {

@@ -1,9 +1,19 @@
-// مخزن المنصة — الوضع المحلي (متصفح الطالب) مع جاهزية Supabase.
+// مخزن المنصة — الوضع المحلي (متصفح الطالب) مع ربط Supabase الفعلي.
 // نفس نمط بداية براند: من دون إعداد Supabase يعمل الموقع في وضع تجريبي
 // محلي آمن، وعند ضبط متغيرات البيئة وتشغيل supabase/migration.sql
-// تُحفظ الحسابات والتقدم والنتائج والمدفوعات والأكواد في Supabase.
-// لا تُحفظ كلمات مرور صريحة أبدًا — تُحفظ بصمتها فقط.
+// تُحفظ الحسابات والتقدم والنتائج والمدفوعات والأكواد في Supabase
+// (جداول profiles/courses/units/lessons/enrollments/access_codes/
+// payments/quiz_results/lesson_progress/teacher_reviews/custom_lessons
+// + bucket lesson-videos للفيديو).
+// القاعدة الذهبية هنا: المخزن المحلي (localStorage) هو «نموذج القراءة»
+// الذي تقرأ منه كل الصفحات فورًا وبلا انتظار، وSupabase هو «مصدر الحقيقة
+// المشترك» — كل كتابة تُحفظ محليًا أولًا ثم تُدفع إلى Supabase في الخلفية،
+// وكل قراءة تسحب نسخة جديدة من Supabase في الخلفية وتدمجها محليًا.
+// بهذا لا تنكسر أي صفحة إن تأخر الشبكة أو غابت المفاتيح.
+// لا تُحفظ كلمات مرور صريحة أبدًا — تُحفظ بصمتها فقط (SHA-256 محليًا،
+// وSupabase Auth يجزّئها هو من جهته عند إنشاء الحساب).
 import { UNIT_1, STORY, WEEKLY_MODELS } from "./data";
+import { getSupabase, supabaseConfigured } from "./supabase";
 
 export type Role = "student" | "teacher" | "admin";
 
@@ -105,8 +115,11 @@ export function loadDB(): DB {
   if (typeof window === "undefined") return emptyDB();
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return emptyDB();
-    return { ...emptyDB(), ...JSON.parse(raw) };
+    const db: DB = raw ? { ...emptyDB(), ...JSON.parse(raw) } : emptyDB();
+    // سحب خفيف من Supabase في الخلفية (مقيّد بزمن) حتى تظهر للطالب
+    // بياناته المشتركة — دروس المعلم ومراجعاته ونتائجه — من أي جهاز.
+    void maybePullFromSupabase();
+    return db;
   } catch {
     return emptyDB();
   }
@@ -138,6 +151,229 @@ export async function hashPass(pass: string): Promise<string> {
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// ===================== طبقة Supabase =====================
+// كل الدوال هنا «أطلق وانسَ» (fire-and-forget) أو اختيارية: فشل الشبكة
+// أو غياب المفاتيح لا يكسر الصفحة أبدًا — يبقى المخزن المحلي شغالًا.
+
+/** هل Supabase مضبوط (متغيرات البيئة موجودة)؟ */
+export function isSupabaseMode(): boolean {
+  return supabaseConfigured();
+}
+
+/** معرّف مستخدم Supabase Auth الحالي (من الجلسة)، أو null. */
+async function currentAuthUid(): Promise<string | null> {
+  const client = getSupabase();
+  if (!client) return null;
+  try {
+    const { data } = await client.auth.getSession();
+    return data.session?.user.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** إدخال/تحديث صف المستخدم في جدول profiles (يحتاج جلسة Supabase). */
+async function upsertProfile(user: User, uid: string): Promise<void> {
+  const client = getSupabase();
+  if (!client) return;
+  const { error } = await client.from("profiles").upsert({
+    id: uid,
+    email: user.email,
+    display_name: user.name,
+    phone: user.phone,
+    role: user.role,
+  });
+  if (error) console.warn("تعذّر حفظ الملف في Supabase:", error.message);
+}
+
+/** دفع صف إلى جدول Supabase في الخلفية — أي خطأ يُسجَّل فقط ولا يكسر شيئًا. */
+function pushToSupabase(work: () => Promise<unknown>): void {
+  if (!supabaseConfigured()) return;
+  void work().catch((e) => console.warn("تعذّرت المزامنة مع Supabase:", e instanceof Error ? e.message : e));
+}
+
+// ---------- السحب من Supabase ودمجه محليًا ----------
+let lastPullAt = 0;
+let pullRunning = false;
+const PULL_INTERVAL_MS = 60_000; // سحب جديد كل دقيقة على الأكثر
+
+function maybePullFromSupabase(): void {
+  if (typeof window === "undefined" || pullRunning) return;
+  if (!supabaseConfigured()) return;
+  if (Date.now() - lastPullAt < PULL_INTERVAL_MS) return;
+  void syncFromSupabase();
+}
+
+/**
+ * يسحب البيانات المشتركة من Supabase ويدمجها في المخزن المحلي
+ * (المحلي يبقى للقراءة الفورية، وSupabase مصدر الحقيقة المشترك).
+ * يُستدعى تلقائيًا من loadDB (مقيّد بدقيقة)، ويمكن استدعاؤه يدويًا.
+ */
+export async function syncFromSupabase(): Promise<void> {
+  const client = getSupabase();
+  if (!client || typeof window === "undefined" || pullRunning) return;
+  pullRunning = true;
+  lastPullAt = Date.now();
+  try {
+    const { data: sess } = await client.auth.getSession().catch(() => ({ data: { session: null } }));
+    const authed = Boolean(sess?.session);
+
+    // الجداول العامة (قراءة للجميع): الملفات ودروس المعلم.
+    const [profilesRes, lessonsRes] = await Promise.all([
+      client.from("profiles").select("id,email,display_name,phone,role,created_at"),
+      client.from("custom_lessons").select("id,unit_id,title_en,title_ar,summary,video_url,video_minutes,created_by,created_at"),
+    ]);
+    if (profilesRes.error) console.warn("تعذّر سحب الملفات:", profilesRes.error.message);
+    if (lessonsRes.error) console.warn("تعذّر سحب دروس المعلم:", lessonsRes.error.message);
+
+    // الجداول الخاصة بالمستخدم (تحتاج جلسة): المراجعات والنتائج والتقدم والاشتراكات.
+    let reviewsRes: { data: unknown; error: { message: string } | null } = { data: null, error: null };
+    let resultsRes: { data: unknown; error: { message: string } | null } = { data: null, error: null };
+    let progressRes: { data: unknown; error: { message: string } | null } = { data: null, error: null };
+    let enrollRes: { data: unknown; error: { message: string } | null } = { data: null, error: null };
+    let codesRes: { data: unknown; error: { message: string } | null } = { data: null, error: null };
+    let paymentsRes: { data: unknown; error: { message: string } | null } = { data: null, error: null };
+    if (authed) {
+      [reviewsRes, resultsRes, progressRes, enrollRes, codesRes, paymentsRes] = await Promise.all([
+        client.from("teacher_reviews").select("id,item_id,item_title,status,note,by_email,created_at"),
+        client.from("quiz_results").select("id,user_email,quiz_id,correct,total,percent,created_at"),
+        client.from("lesson_progress").select("user_email,lesson_id,completed"),
+        client.from("enrollments").select("id,user_email,scope,lesson_id,unit_id,price,code,created_at"),
+        client.from("access_codes").select("code,owner_email,scope,device_id,device_type,created_at"),
+        client.from("payments").select("id,user_email,scope,amount,method,status,code,created_at"),
+      ]);
+    }
+
+    const raw = localStorage.getItem(KEY);
+    const db: DB = raw ? { ...emptyDB(), ...JSON.parse(raw) } : emptyDB();
+    const before = JSON.stringify(db);
+
+    // الملفات: دمج بالبريد — يُحدَّث الاسم والتليفون والدور، وتبقى بصمة كلمة المرور المحلية.
+    type ProfileRow = { id: string; email: string; display_name: string; phone: string; role: Role; created_at: string };
+    for (const p of (profilesRes.data as ProfileRow[] | null) ?? []) {
+      const existing = db.users.find((u) => u.email === p.email.toLowerCase());
+      if (existing) {
+        existing.id = p.id;
+        existing.name = p.display_name || existing.name;
+        existing.phone = p.phone || existing.phone;
+        existing.role = p.role;
+      } else {
+        db.users.push({
+          id: p.id,
+          name: p.display_name || p.email,
+          email: p.email.toLowerCase(),
+          phone: p.phone || "",
+          role: p.role,
+          createdAt: p.created_at || new Date().toISOString(),
+          passHash: "",
+        });
+      }
+    }
+
+    // دروس المعلم: دمج بالمعرّف (المعرّف نفسه يُدفع إلى Supabase عند الإضافة).
+    type CustomLessonRow = { id: string; unit_id: string; title_en: string; title_ar: string; summary: string; video_url: string; video_minutes: string; created_by: string; created_at: string };
+    for (const l of (lessonsRes.data as CustomLessonRow[] | null) ?? []) {
+      const row: CustomLesson = {
+        id: l.id, unitId: l.unit_id, titleEn: l.title_en, titleAr: l.title_ar,
+        summary: l.summary ?? "", videoUrl: l.video_url ?? "", videoMinutes: l.video_minutes ?? "",
+        createdBy: l.created_by, createdAt: l.created_at,
+      };
+      const i = db.customLessons.findIndex((x) => x.id === row.id);
+      if (i >= 0) db.customLessons[i] = row;
+      else db.customLessons.push(row);
+    }
+
+    // مراجعات المعلم: دمج بمعرّف العنصر — نسخة Supabase هي الأحدث المشتركة.
+    type ReviewRow = { id: string; item_id: string; item_title: string; status: Review["status"]; note: string; by_email: string; created_at: string };
+    for (const r of (reviewsRes.data as ReviewRow[] | null) ?? []) {
+      const row: Review = { id: r.id, itemId: r.item_id, itemTitle: r.item_title, status: r.status, note: r.note ?? "", by: r.by_email, createdAt: r.created_at };
+      const i = db.reviews.findIndex((x) => x.itemId === row.itemId);
+      if (i >= 0) db.reviews[i] = row;
+      else db.reviews.push(row);
+    }
+
+    // نتائج الاختبارات: دمج بمفتاح (البريد + الاختبار + وقت الإنشاء) لأن المعرّف يتولد من جديد في Supabase.
+    type ResultRow = { id: string; user_email: string; quiz_id: string; correct: number; total: number; percent: number; created_at: string };
+    for (const r of (resultsRes.data as ResultRow[] | null) ?? []) {
+      const key = `${r.user_email}|${r.quiz_id}|${r.created_at}`;
+      const exists = db.results.some((x) => `${x.userEmail}|${x.quizId}|${x.createdAt}` === key);
+      if (!exists) {
+        db.results.push({ id: r.id, userEmail: r.user_email, quizId: r.quiz_id, correct: r.correct, total: r.total, percent: r.percent, createdAt: r.created_at });
+      }
+    }
+
+    // تقدم الدروس: دمج بمفتاح (البريد + الدرس).
+    type ProgressRow = { user_email: string; lesson_id: string; completed: boolean };
+    for (const p of (progressRes.data as ProgressRow[] | null) ?? []) {
+      if (!p.completed) continue;
+      const list = db.completedLessons[p.user_email] ?? [];
+      if (!list.includes(p.lesson_id)) db.completedLessons[p.user_email] = [...list, p.lesson_id];
+    }
+
+    // الاشتراكات والمدفوعات: دمج بالكود (الكود نفسه يُدفع إلى Supabase عند الإنشاء).
+    type EnrollmentRow = { id: string; user_email: string; scope: Enrollment["scope"]; lesson_id: string | null; unit_id: string | null; price: number; code: string; created_at: string };
+    for (const e of (enrollRes.data as EnrollmentRow[] | null) ?? []) {
+      if (db.enrollments.some((x) => x.code === e.code)) continue;
+      db.enrollments.push({
+        id: e.id, userEmail: e.user_email, scope: e.scope,
+        lessonId: e.lesson_id ?? undefined, unitId: e.unit_id ?? undefined,
+        price: e.price, code: e.code, createdAt: e.created_at,
+      });
+    }
+    type CodeRow = { code: string; owner_email: string; scope: string; device_id: string | null; device_type: string | null; created_at: string };
+    for (const c of (codesRes.data as CodeRow[] | null) ?? []) {
+      const i = db.codes.findIndex((x) => x.code === c.code);
+      const row: AccessCode = { code: c.code, ownerEmail: c.owner_email, scope: c.scope, deviceId: c.device_id, deviceType: c.device_type, createdAt: c.created_at };
+      if (i >= 0) db.codes[i] = row;
+      else db.codes.push(row);
+    }
+    type PaymentRow = { id: string; user_email: string; scope: string; amount: number; method: string; status: Payment["status"]; code: string; created_at: string };
+    for (const p of (paymentsRes.data as PaymentRow[] | null) ?? []) {
+      if (db.payments.some((x) => x.code === p.code && x.amount === p.amount)) continue;
+      db.payments.push({ id: p.id, userEmail: p.user_email, scope: p.scope, amount: p.amount, method: p.method, status: p.status, code: p.code, createdAt: p.created_at });
+    }
+
+    if (JSON.stringify(db) !== before) saveDB(db);
+  } catch (e) {
+    console.warn("تعذّرت المزامنة مع Supabase:", e instanceof Error ? e.message : e);
+  } finally {
+    pullRunning = false;
+  }
+}
+
+// ---------- رفع فيديو الدرس إلى bucket lesson-videos ----------
+export async function uploadLessonVideo(
+  file: File,
+  lessonId: string,
+): Promise<{ ok: boolean; url?: string; error?: string }> {
+  const client = getSupabase();
+  if (!client) {
+    return { ok: false, error: "Supabase غير مضبوط بعد — فعّل Supabase وأنشئ bucket باسم lesson-videos أولًا (الخطوات في README). الفيديو لم يُرفع." };
+  }
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_") || "lesson-video";
+  const path = `${lessonId}/${Date.now()}-${safeName}`;
+  const { error } = await client.storage.from("lesson-videos").upload(path, file, {
+    contentType: file.type || undefined,
+    upsert: false,
+  });
+  if (error) {
+    const missingBucket = /bucket not found|not found/i.test(error.message);
+    return {
+      ok: false,
+      error: missingBucket
+        ? "الـ bucket باسم lesson-videos غير موجود — أنشئه من Supabase ← Storage باسم lesson-videos (public) ثم أعد الرفع."
+        : `تعذّر رفع الفيديو: ${error.message}`,
+    };
+  }
+  const { data } = client.storage.from("lesson-videos").getPublicUrl(path);
+  // حفظ الرابط على صف الدرس في جدول lessons ليُربط بالصفحة لاحقًا.
+  void client.from("lessons").update({ video_url: data.publicUrl }).eq("id", lessonId)
+    .then(({ error: updateError }) => {
+      if (updateError) console.warn("تعذّر حفظ رابط الفيديو على الدرس:", updateError.message);
+    });
+  return { ok: true, url: data.publicUrl };
+}
+
 export function currentUser(): User | null {
   const db = loadDB();
   if (!db.sessionEmail) return null;
@@ -149,15 +385,38 @@ export async function signUp(name: string, email: string, phone: string, pass: s
   const clean = email.trim().toLowerCase();
   if (db.users.some((u) => u.email === clean)) return { ok: false, error: "هذا البريد مسجل بالفعل — سجّل الدخول." };
   if (pass.length < 6) return { ok: false, error: "كلمة المرور 6 أحرف على الأقل." };
+  const role: Role = clean === ADMIN_EMAIL ? "admin" : "student";
   const user: User & { passHash: string } = {
     id: `u-${Date.now().toString(36)}`,
     name: name.trim(),
     email: clean,
     phone: phone.trim(),
-    role: clean === ADMIN_EMAIL ? "admin" : "student",
+    role,
     createdAt: new Date().toISOString(),
     passHash: await hashPass(pass),
   };
+  // مع Supabase: إنشاء الحساب في Supabase Auth أولًا (هو من يجزّئ كلمة المرور
+  // ويحفظها آمنًا)، ثم حفظ ملفه في جدول profiles. إن فشل الاتصال أو كان
+  // الحساب موجودًا أصلًا في Auth، نكمل محليًا ويُرحَّل الحساب عند أول دخول.
+  const client = getSupabase();
+  if (client) {
+    try {
+      const { data, error } = await client.auth.signUp({ email: clean, password: pass });
+      if (error) {
+        if (/already registered|already exists|user already/i.test(error.message)) {
+          return { ok: false, error: "هذا البريد مسجل بالفعل — سجّل الدخول." };
+        }
+        console.warn("تعذّر إنشاء الحساب في Supabase Auth، سيُنشأ محليًا فقط:", error.message);
+      } else if (data.user) {
+        user.id = data.user.id;
+        // مع إيقاف «Confirm email» تكون الجلسة موجودة فورًا فيُحفظ الملف؛
+        // وإن كان التأكيد مفعّلًا يفشل الحفظ بهدوء ويُرحَّل عند أول دخول.
+        if (data.session) await upsertProfile(user, data.user.id);
+      }
+    } catch (e) {
+      console.warn("تعذّر إنشاء الحساب في Supabase Auth، سيُنشأ محليًا فقط:", e instanceof Error ? e.message : e);
+    }
+  }
   db.users.push(user);
   db.sessionEmail = clean;
   saveDB(db);
@@ -166,6 +425,9 @@ export async function signUp(name: string, email: string, phone: string, pass: s
 
 // إنشاء حساب معلم — من لوحة الإدارة فقط، وليس من صفحة التسجيل العامة.
 // حساب المعلم الواحد للدكتور نفسه. لا يغيّر الجلسة الحالية (جلسة الإدارة).
+// ملاحظة Supabase: إنشاء حساب Auth جديد من المتصفح كان سيبدّل جلسة الإدارة
+// بجلسة المعلم، لذلك يُنشأ الحساب محليًا هنا، ويُرحَّل تلقائيًا إلى
+// Supabase Auth + جدول profiles عند أول دخول للمعلم من /login.
 export async function createTeacherAccount(name: string, email: string, phone: string, pass: string): Promise<{ ok: boolean; error?: string }> {
   const db = loadDB();
   const clean = email.trim().toLowerCase();
@@ -187,18 +449,83 @@ export async function createTeacherAccount(name: string, email: string, phone: s
   return { ok: true };
 }
 
+/** ترحيل حساب محلي قديم إلى Supabase Auth + profiles عند أول دخول ناجح محليًا. */
+async function migrateLocalAccountToSupabase(email: string, pass: string, local: User & { passHash: string }): Promise<void> {
+  const client = getSupabase();
+  if (!client) return;
+  try {
+    const { data, error } = await client.auth.signUp({ email, password: pass });
+    if (error || !data.user) return; // موجود أصلًا في Auth أو خطأ آخر — لا شيء نفعله
+    if (data.session) await upsertProfile({ ...local, id: data.user.id }, data.user.id);
+  } catch {
+    // الترحيل اختياري — الدخول المحلي نجح أصلًا.
+  }
+}
+
 export async function signIn(email: string, pass: string): Promise<{ ok: boolean; error?: string }> {
   const db = loadDB();
   const clean = email.trim().toLowerCase();
+  const client = getSupabase();
+
+  // مع Supabase: الدخول عبر Supabase Auth أولًا.
+  if (client) {
+    try {
+      const { data, error } = await client.auth.signInWithPassword({ email: clean, password: pass });
+      if (!error && data.user) {
+        // جلب الملف (الدور والاسم) من profiles وتثبيته محليًا لتقرأه الصفحات فورًا.
+        let role: Role = clean === ADMIN_EMAIL ? "admin" : "student";
+        let displayName = clean;
+        let phone = "";
+        try {
+          const { data: prof } = await client.from("profiles").select("display_name,phone,role").eq("id", data.user.id).maybeSingle();
+          const p = prof as { display_name?: string; phone?: string; role?: Role } | null;
+          if (p?.role) role = p.role;
+          if (p?.display_name) displayName = p.display_name;
+          if (p?.phone) phone = p.phone;
+        } catch {
+          // الملف غير موجود بعد — يُنشأ من البيانات المحلية أدناه.
+        }
+        const existing = db.users.find((u) => u.email === clean);
+        const passHash = await hashPass(pass);
+        if (existing) {
+          existing.id = data.user.id;
+          existing.role = role;
+          existing.name = displayName !== clean ? displayName : existing.name;
+          existing.phone = phone || existing.phone;
+          existing.passHash = passHash;
+        } else {
+          db.users.push({ id: data.user.id, name: displayName, email: clean, phone, role, createdAt: new Date().toISOString(), passHash });
+        }
+        db.sessionEmail = clean;
+        saveDB(db);
+        // إن كان الملف ناقصًا في Supabase، أكمله الآن (الجلسة موجودة).
+        const me = db.users.find((u) => u.email === clean);
+        if (me) await upsertProfile(me, data.user.id);
+        return { ok: true };
+      }
+      if (error && /email not confirmed|not confirmed/i.test(error.message)) {
+        return { ok: false, error: "البريد غير مؤكد — ألغِ «Confirm email» من Supabase (Authentication ← Providers ← Email) كما في README، ثم أعد المحاولة." };
+      }
+      // أي خطأ آخر (حساب غير موجود في Auth مثلًا): نجرّب الدخول المحلي أدناه
+      // ونرحّل الحساب إلى Auth إن نجح.
+    } catch (e) {
+      console.warn("تعذّر الدخول عبر Supabase، سأجرّب الدخول المحلي:", e instanceof Error ? e.message : e);
+    }
+  }
+
   const user = db.users.find((u) => u.email === clean);
   if (!user) return { ok: false, error: "لا يوجد حساب بهذا البريد — أنشئ حسابًا أولًا." };
   if (user.passHash !== (await hashPass(pass))) return { ok: false, error: "كلمة المرور غير صحيحة." };
   db.sessionEmail = clean;
   saveDB(db);
+  // حساب محلي قديم نجح دخوله — رحّله إلى Supabase Auth في الخلفية.
+  if (client) void migrateLocalAccountToSupabase(clean, pass, user);
   return { ok: true };
 }
 
 export function signOut() {
+  const client = getSupabase();
+  if (client) void client.auth.signOut().catch(() => undefined);
   const db = loadDB();
   db.sessionEmail = null;
   saveDB(db);
@@ -210,6 +537,13 @@ export function setRole(email: string, role: Role) {
   if (u) {
     u.role = role;
     saveDB(db);
+    // دفع الدور الجديد إلى profiles (سياسة «Profiles admin write» تسمح للإدارة).
+    pushToSupabase(async () => {
+      const client = getSupabase();
+      if (!client) return;
+      const { error } = await client.from("profiles").update({ role }).eq("email", u.email);
+      if (error) console.warn("تعذّر تحديث الدور في Supabase:", error.message);
+    });
   }
 }
 
@@ -250,6 +584,28 @@ export function addEnrollment(e: Omit<Enrollment, "id" | "createdAt">) {
     createdAt: full.createdAt,
   });
   saveDB(db);
+  // Supabase: اشتراك + كود دخول.
+  pushToSupabase(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    const uid = await currentAuthUid();
+    const { error } = await client.from("enrollments").insert({
+      user_id: uid,
+      user_email: full.userEmail,
+      scope: full.scope,
+      lesson_id: full.lessonId ?? null,
+      unit_id: full.unitId ?? null,
+      price: full.price,
+      code: full.code,
+    });
+    if (error) console.warn("تعذّر حفظ الاشتراك في Supabase:", error.message);
+    const { error: codeError } = await client.from("access_codes").insert({
+      code: full.code,
+      owner_email: full.userEmail,
+      scope: full.scope,
+    });
+    if (codeError) console.warn("تعذّر حفظ الكود في Supabase:", codeError.message);
+  });
   return full;
 }
 
@@ -258,6 +614,19 @@ export function addPayment(p: Omit<Payment, "id" | "createdAt">) {
   const full: Payment = { ...p, id: `pay-${Date.now().toString(36)}`, createdAt: new Date().toISOString() };
   db.payments.push(full);
   saveDB(db);
+  pushToSupabase(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    const { error } = await client.from("payments").insert({
+      user_email: full.userEmail,
+      scope: full.scope,
+      amount: full.amount,
+      method: full.method,
+      status: full.status,
+      code: full.code,
+    });
+    if (error) console.warn("تعذّر حفظ الدفعة في Supabase:", error.message);
+  });
   return full;
 }
 
@@ -289,6 +658,13 @@ export function activateCode(codeRaw: string, email: string): { ok: boolean; err
     rec.deviceId = device.id;
     rec.deviceType = device.type;
     saveDB(db);
+    // Supabase: تثبيت ربط الجهاز على الكود.
+    pushToSupabase(async () => {
+      const client = getSupabase();
+      if (!client) return;
+      const { error } = await client.from("access_codes").update({ device_id: device.id, device_type: device.type }).eq("code", rec.code);
+      if (error) console.warn("تعذّر ربط الجهاز بالكود في Supabase:", error.message);
+    });
   }
   return { ok: true };
 }
@@ -300,6 +676,15 @@ export function markLessonDone(email: string, lessonId: string) {
   if (!list.includes(lessonId)) {
     db.completedLessons[email] = [...list, lessonId];
     saveDB(db);
+    pushToSupabase(async () => {
+      const client = getSupabase();
+      if (!client) return;
+      const { error } = await client.from("lesson_progress").upsert(
+        { user_email: email, lesson_id: lessonId, completed: true },
+        { onConflict: "user_email,lesson_id" },
+      );
+      if (error) console.warn("تعذّر حفظ تقدم الدرس في Supabase:", error.message);
+    });
   }
 }
 
@@ -312,6 +697,19 @@ export function saveResult(r: Omit<QuizResult, "id" | "createdAt">) {
   const full: QuizResult = { ...r, id: `res-${Date.now().toString(36)}`, createdAt: new Date().toISOString() };
   db.results.push(full);
   saveDB(db);
+  pushToSupabase(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    const { error } = await client.from("quiz_results").insert({
+      user_email: full.userEmail,
+      quiz_id: full.quizId,
+      correct: full.correct,
+      total: full.total,
+      percent: full.percent,
+      created_at: full.createdAt,
+    });
+    if (error) console.warn("تعذّر حفظ نتيجة الاختبار في Supabase:", error.message);
+  });
   return full;
 }
 
@@ -327,6 +725,26 @@ export function addLesson(l: Omit<CustomLesson, "id" | "createdAt">): CustomLess
   const full: CustomLesson = { ...l, id: `cl-${Date.now().toString(36)}`, createdAt: new Date().toISOString() };
   db.customLessons.push(full);
   saveDB(db);
+  // Supabase: جدول custom_lessons (قراءة للجميع، كتابة للمعلم والإدارة).
+  pushToSupabase(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    const { error } = await client.from("custom_lessons").upsert(
+      {
+        id: full.id,
+        unit_id: full.unitId,
+        title_en: full.titleEn,
+        title_ar: full.titleAr,
+        summary: full.summary,
+        video_url: full.videoUrl,
+        video_minutes: full.videoMinutes,
+        created_by: full.createdBy,
+        created_at: full.createdAt,
+      },
+      { onConflict: "id" },
+    );
+    if (error) console.warn("تعذّر حفظ درس المعلم في Supabase:", error.message);
+  });
   return full;
 }
 
@@ -382,6 +800,18 @@ export function setReview(itemId: string, itemTitle: string, status: "approved" 
     db.reviews.push({ id: `rev-${Date.now().toString(36)}`, itemId, itemTitle, status, note, by, createdAt: new Date().toISOString() });
   }
   saveDB(db);
+  // Supabase: جدول teacher_reviews (كتابة للمعلم والإدارة فقط).
+  pushToSupabase(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    const { data: found } = await client.from("teacher_reviews").select("id").eq("item_id", itemId).maybeSingle();
+    const row = { item_id: itemId, item_title: itemTitle, status, note, by_email: by };
+    const foundRow = found as { id: string } | null;
+    const { error } = foundRow
+      ? await client.from("teacher_reviews").update(row).eq("id", foundRow.id)
+      : await client.from("teacher_reviews").insert(row);
+    if (error) console.warn("تعذّر حفظ المراجعة في Supabase:", error.message);
+  });
 }
 
 export function stats() {

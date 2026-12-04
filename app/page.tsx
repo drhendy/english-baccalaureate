@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { BooksNotice, SectionHead } from "../components/ui";
-import { UNIT_1, SYLLABUS_CONTEXT } from "../lib/data";
+import { UNIT_1, UNITS, SYLLABUS_CONTEXT } from "../lib/data";
 import { studentsForMillion } from "../lib/logic";
 
 const JOURNEY = [
@@ -134,6 +134,28 @@ export default function Home() {
         <div className="mt-5 flex flex-wrap gap-3">
           <Link href="/course/unit-1" className="btn-primary">فتح الوحدة الأولى</Link>
           <Link href="/story" className="btn-outline">قسم القصة — The Lost World</Link>
+        </div>
+      </section>
+
+      {/* ===== وحدات الترم الأول — Units 1–5 ===== */}
+      <section className="card">
+        <SectionHead
+          eyebrow="الترم الأول كاملًا"
+          title="وحدات الترم الأول — Units 1–5"
+          sub="كل وحدة فيها 4 دروس • فيديو 5–10 دقائق لكل درس • ملخص صفحة • بنك أسئلة موثق من كتاب التقييمات • اختبار 10 أسئلة بدرجة فورية • واجب منزلي • تقييم أسبوعي بنماذج A/B/C • ربط بقصة The Lost World"
+        />
+        <div className="grid gap-4 md:grid-cols-2">
+          {UNITS.map((u, i) => (
+            <Link key={u.id} href={`/course/${u.id}`} className="card-hover">
+              <span className="badge-brand">الوحدة {i + 1}</span>
+              <span className="mt-2 block text-lg font-black text-brand-900">Unit {i + 1}: {u.titleEn}</span>
+              <span className="block text-sm font-bold text-slate-600">{u.titleAr} — {u.concept}</span>
+              <span className="mt-1 block text-xs leading-6 text-muted">{u.lessons.map((l) => l.titleEn).join(" • ")}</span>
+            </Link>
+          ))}
+        </div>
+        <div className="mt-5 flex flex-wrap gap-3">
+          <Link href="/story" className="btn-outline">قسم القصة — The Lost World (الفصول العشرة)</Link>
         </div>
       </section>
 
