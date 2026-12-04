@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { UNIT_1, WEEKLY_MODELS, STORY, BOOKS_PENDING } from "../../../lib/data";
 import { listLessons, type CustomLesson } from "../../../lib/store";
-import { BooksNotice } from "../../../components/ui";
+import { BooksNotice, UnitReviewSummary, useUser } from "../../../components/ui";
 
 // دروس المعلم تُحفظ في مخزن المتصفح، فتُقرأ بعد تحميل الصفحة
 // (لتفادي اختلاف العرض بين الخادم والمتصفح).
@@ -33,6 +33,7 @@ function TeacherLessons() {
 }
 
 export default function Unit1Page() {
+  const user = useUser();
   return (
     <div className="space-y-8">
       <div>
@@ -42,6 +43,9 @@ export default function Unit1Page() {
         <p className="mt-2 text-sm text-slate-600">نموذج المنصة — يتكرر نفس القالب على باقي الوحدات (Units 2–5 في الترم الأول، وUnits 6–10 في الترم الثاني).</p>
       </div>
       <BooksNotice />
+
+      {/* ===== حالة مراجعة الوحدة — للمعلم فقط ===== */}
+      {user?.role === "teacher" && <UnitReviewSummary unitId="unit-1" />}
 
       <section>
         <h2 className="text-xl font-black">الدروس الأربعة</h2>

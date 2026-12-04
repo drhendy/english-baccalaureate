@@ -2,9 +2,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { currentUser, signOut, type User } from "../lib/store";
+import { currentUser, signOut, listReviews, teacherReviewItems, type Review, type User } from "../lib/store";
 import { supabaseConfigured } from "../lib/supabase";
-import type { MCQ } from "../lib/data";
+import { ALL_UNITS, type MCQ } from "../lib/data";
 import { scoreQuiz } from "../lib/logic";
 import { saveResult } from "../lib/store";
 
@@ -148,11 +148,123 @@ export function Footer() {
 export function BooksNotice() {
   return (
     <div className="rounded-2xl border-2 border-warn-line bg-warn-bg p-4 text-base leading-8 text-amber-900 shadow-card">
-      <p className="font-black">⚠️ تنبيه مهم عن المحتوى</p>
+      <p className="font-black">📌 مصدر المحتوى</p>
       <p className="mt-1 text-sm leading-7">
-        المحتوى التفصيلي (قواعد الجرامر المحددة وقوائم الكلمات الكاملة) بانتظار كتاب وزارة التربية والتعليم وكتاب المعاصر — الدكتور هيرفع الكتابين أثناء التنفيذ. الخريطة والتدريبات هنا مبنية على عناوين الدروس والمهارات الواردة في خريطة الوحدة الأولى فقط.
+        محتوى الدروس (الكلمات والقواعد والقراءة والتدريبات) من كتابي المقرر الرسميين لوزارة التربية والتعليم (Part 1 وPart 2) وكتاب التقييمات وكتاب القصة — كل عنصر موثق بمرجعه. كتاب المعاصر لم يصل بعد، فأي محتوى إضافي منه بانتظاره.
       </p>
     </div>
+  );
+}
+
+// بطاقة كلمات (فلاش كارد) — تُقلب عند الضغط: الوجه الأول الكلمة،
+// والوجه الثاني المعنى + النطق التقريبي + مثال.
+export function FlashCard({ word, meaning, pronunciation, example }: {
+  word: string; meaning: string; pronunciation?: string; example?: string;
+}) {
+  const [flipped, setFlipped] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => setFlipped((f) => !f)}
+      aria-pressed={flipped}
+      className="card-hover block w-full text-right"
+      style={{ perspective: "900px" }}
+    >
+      <span
+        className="relative block min-h-40 w-full"
+        style={{ transformStyle: "preserve-3d", transition: "transform 0.5s", transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)" }}
+      >
+        <span className="flex min-h-40 flex-col items-center justify-center gap-1 text-center" style={{ backfaceVisibility: "hidden" }}>
+          <span className="text-2xl">🃏</span>
+          <span className="text-2xl font-black text-brand-900" dir="ltr">{word}</span>
+          <span className="text-xs font-bold text-muted">اضغط لقلب البطاقة وعرض المعنى</span>
+        </span>
+        <span
+          className="absolute inset-0 flex min-h-40 flex-col items-center justify-center gap-1 rounded-2xl bg-brand-50 p-3 text-center"
+          style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}
+        >
+          <span className="text-xl font-black text-brand-900">{meaning}</span>
+          {pronunciation && <span className="text-sm font-bold text-slate-600" dir="ltr">{pronunciation}</span>}
+          {example && <span className="text-sm leading-7 text-slate-700" dir="ltr">{example}</span>}
+          <span className="text-xs font-bold text-muted">اضغط للرجوع للكلمة</span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+// ===== حالة مراجعة المعلم — شارات موحدة =====
+export function reviewStatusLabel(status: Review["status"]): string {
+  return status === "approved"
+    ? "✅ معتمد"
+    : status === "changes"
+      ? "✏️ يحتاج تعديلات"
+      : status === "reviewed"
+        ? "✓ تمت المراجعة"
+        : "⏳ بانتظار المراجعة";
+}
+
+export function reviewBadgeClass(status: Review["status"] | undefined): string {
+  if (!status) return "bg-slate-100 text-slate-600";
+  return status === "approved"
+    ? "bg-green-100 text-green-800"
+    : status === "changes"
+      ? "bg-amber-100 text-amber-800"
+      : status === "reviewed"
+        ? "bg-violet-100 text-violet-800"
+        : "bg-slate-100 text-slate-600";
+}
+
+// شريط «حالة مراجعة هذا الدرس» — للمعلم فقط (لا يُعرض للطالب إطلاقًا).
+export function LessonReviewStrip({ lessonId }: { lessonId: string }) {
+  const reviews = listReviews();
+  const items = teacherReviewItems().filter((i) => i.id.startsWith(`${lessonId}-`));
+  if (items.length === 0) return null;
+  return (
+    <section className="rounded-2xl border-2 border-violet-300 bg-violet-50 p-5 shadow-card">
+      <h2 className="text-lg font-black text-brand-900">🔍 حالة مراجعة هذا الدرس</h2>
+      <p className="mt-1 text-sm font-bold text-muted">تظهر هذه البطاقة للمعلم فقط — حالة مراجعتك لكل عنصر من عناصر محتوى الدرس (تُحدَّث من لوحة المعلم).</p>
+      <ul className="mt-3 space-y-2">
+        {items.map((item) => {
+          const st = reviews.find((r) => r.itemId === item.id);
+          return (
+            <li key={item.id} className="row-item bg-white">
+              <span className="text-sm font-bold text-brand-900">{item.title}</span>
+              <span className={`badge ${reviewBadgeClass(st?.status)}`}>{reviewStatusLabel(st?.status ?? "pending")}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// بطاقة «حالة مراجعة الوحدة» — للمعلم فقط، تُلخّص عدد عناصر محتوى الوحدة
+// بحالة «تمت المراجعة» و«معتمدة» و«بانتظار المراجعة».
+export function UnitReviewSummary({ unitId }: { unitId: string }) {
+  const unit = ALL_UNITS.find((u) => u.id === unitId);
+  const reviews = listReviews();
+  const items = teacherReviewItems().filter(
+    (i) => unit?.lessons.some((l) => i.id.startsWith(`${l.id}-`)) || i.id === `${unitId}-test`,
+  );
+  const count = (status: Review["status"] | "pending") =>
+    items.filter((i) => {
+      const st = reviews.find((r) => r.itemId === i.id);
+      return status === "pending" ? !st : st?.status === status;
+    }).length;
+  return (
+    <section className="rounded-2xl border-2 border-violet-300 bg-violet-50 p-5 shadow-card">
+      <h2 className="text-lg font-black text-brand-900">🔍 حالة مراجعة الوحدة — للمعلم فقط</h2>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <span className="badge bg-violet-100 text-violet-800">✓ تمت مراجعتها: {count("reviewed")}</span>
+        <span className="badge bg-green-100 text-green-800">✅ معتمدة: {count("approved")}</span>
+        <span className="badge bg-amber-100 text-amber-800">✏️ تحتاج تعديلات: {count("changes")}</span>
+        <span className="badge bg-slate-100 text-slate-600">⏳ بانتظار المراجعة: {count("pending")}</span>
+      </div>
+      <p className="mt-2 text-sm font-bold text-muted">
+        من أصل {items.length} عنصر محتوى في الوحدة (ملخصات ونصوص قراءة وصور شروح وبنوك أسئلة واختبارات وسؤال JRE وواجبات + اختبار الوحدة).
+      </p>
+    </section>
   );
 }
 
@@ -251,11 +363,14 @@ export function Quiz({ quizId, questions, title }: { quizId: string; questions: 
 }
 
 // مشغل الدرس — فيديو المعلم بانتظار الرفع + معاينة مجانية 5 دقائق + تفاعل كل 15 دقيقة.
-export function LessonPlayer({ lessonTitle, videoMinutes, checkIn, onDone }: {
+// إن وُجد videoUrl (فيديو رفعه المعلم وربطه بالدرس) يُعرض مشغّل فيديو حقيقي
+// بدل المحاكاة، مع بقاء عدّاد التفاعل كل 15 دقيقة وسؤال checkIn كما هو.
+export function LessonPlayer({ lessonTitle, videoMinutes, checkIn, onDone, videoUrl }: {
   lessonTitle: string;
   videoMinutes: string;
   checkIn: { question: string; options: string[]; answer: number; extra: string };
   onDone?: () => void;
+  videoUrl?: string;
 }) {
   const [watching, setWatching] = useState(false);
   const [freeSeconds, setFreeSeconds] = useState(5 * 60);
@@ -275,6 +390,44 @@ export function LessonPlayer({ lessonTitle, videoMinutes, checkIn, onDone }: {
 
   return (
     <div className="overflow-hidden rounded-2xl border border-brand-900 bg-brand-950 text-white shadow-lift">
+      {videoUrl ? (
+        <div className="p-4 md:p-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="badge-gold">🎬 فيديو شرح مسجل — يقدمه المعلم</span>
+            <span className="text-sm font-bold text-slate-300">مدة الفيديو {videoMinutes} • تفاعل كل 15 دقيقة أثناء الشرح لقياس فهمك</span>
+          </div>
+          <p className="mt-2 text-2xl font-black md:text-3xl">{lessonTitle}</p>
+          <video
+            controls
+            src={videoUrl}
+            className="mt-4 w-full rounded-xl bg-black"
+            onPlay={() => setWatching(true)}
+            onPause={() => setWatching(false)}
+            onEnded={() => { setWatching(false); onDone?.(); }}
+          />
+          {watching && (
+            <div className="mt-3 text-center">
+              <p className="badge-free mb-2">المعاينة المجانية شغالة</p>
+              <p className="text-2xl font-black text-gold-300">المتبقي من المعاينة: {mm}:{ss}</p>
+              <div className="mx-auto mt-2 h-3 max-w-lg overflow-hidden rounded-full bg-white/20">
+                <div className="h-full rounded-full bg-gold-400 transition-all" style={{ width: `${freeUsedPercent}%` }} />
+              </div>
+              <p className="mt-2 text-sm font-bold text-slate-300">بعد انتهاء الـ 5 دقائق المجانية يلزم الاشتراك لاستكمال الدرس — الحصة 150 جنيه.</p>
+            </div>
+          )}
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <button
+              onClick={() => { setShowCheckIn(true); setCheckCount((c) => c + 1); }}
+              className="btn-gold"
+            >
+              💬 جرّب التفاعل الآن (يظهر تلقائيًا كل 15 دقيقة)
+            </button>
+            <button onClick={() => { setWatching(false); onDone?.(); }} className="rounded-xl border-2 border-white/40 px-5 py-3 text-base font-bold hover:bg-white/10">
+              ✅ أنهيت الدرس — سجّل تقدمي
+            </button>
+          </div>
+        </div>
+      ) : (
       <div className="relative flex min-h-72 flex-col items-center justify-center gap-3 p-6 text-center md:min-h-80">
         <span className="badge-gold">🎬 فيديو شرح مسجل — يقدمه المعلم</span>
         <p className="text-2xl font-black md:text-3xl">{lessonTitle}</p>
@@ -308,6 +461,7 @@ export function LessonPlayer({ lessonTitle, videoMinutes, checkIn, onDone }: {
           </div>
         )}
       </div>
+      )}
       {showCheckIn && (
         <div className="border-t-2 border-gold-400 bg-brand-900 p-5">
           <p className="font-black text-gold-300">💬 تفاعل — قياس فهمك لما سبق (كل 15 دقيقة):</p>

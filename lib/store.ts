@@ -12,7 +12,7 @@
 // بهذا لا تنكسر أي صفحة إن تأخر الشبكة أو غابت المفاتيح.
 // لا تُحفظ كلمات مرور صريحة أبدًا — تُحفظ بصمتها فقط (SHA-256 محليًا،
 // وSupabase Auth يجزّئها هو من جهته عند إنشاء الحساب).
-import { UNIT_1, STORY, WEEKLY_MODELS } from "./data";
+import { UNIT_1, UNIT_2, UNIT_3, UNIT_4, UNIT_5, UNIT_6, UNIT_7, UNIT_8, UNIT_9, UNIT_10, STORY, WEEKLY_MODELS, WEEKLY_MODELS_2, WEEKLY_MODELS_3, WEEKLY_MODELS_4, WEEKLY_MODELS_5, WEEKLY_MODELS_6, WEEKLY_MODELS_7, WEEKLY_MODELS_8, WEEKLY_MODELS_9, WEEKLY_MODELS_10 } from "./data";
 import { getSupabase, supabaseConfigured } from "./supabase";
 
 export type Role = "student" | "teacher" | "admin";
@@ -71,7 +71,7 @@ export type Review = {
   id: string;
   itemId: string;
   itemTitle: string;
-  status: "pending" | "approved" | "changes";
+  status: "pending" | "approved" | "changes" | "reviewed";
   note: string;
   by: string;
   createdAt: string;
@@ -95,6 +95,21 @@ export const ADMIN_EMAIL = "drhendy1@gmail.com";
 const KEY = "bacaloria-eng-v1";
 const DEVICE_KEY = "bacaloria-eng-device";
 
+// فيديو شرح يرفعه المعلم ويربطه بدرس محدد — يُحفظ في المخزن المحلي
+// (ولاحقًا في Supabase)، ويظهر مشغَّلًا حقيقيًا في صفحة الدرس.
+// status: "uploaded" = رُفع ملف إلى Supabase Storage، "link" = سُجِّل رابط فيديو فقط.
+export type TeacherVideo = {
+  id: string;
+  unitId: string;
+  lessonId: string;
+  lessonTitle: string;
+  videoUrl?: string;
+  storagePath?: string;
+  status: "uploaded" | "link";
+  createdBy: string;
+  createdAt: string;
+};
+
 type DB = {
   users: (User & { passHash: string })[];
   sessionEmail: string | null;
@@ -104,11 +119,12 @@ type DB = {
   results: QuizResult[];
   reviews: Review[];
   customLessons: CustomLesson[];
+  teacherVideos: TeacherVideo[];
   completedLessons: Record<string, string[]>; // email -> lessonIds
 };
 
 function emptyDB(): DB {
-  return { users: [], sessionEmail: null, enrollments: [], codes: [], payments: [], results: [], reviews: [], customLessons: [], completedLessons: {} };
+  return { users: [], sessionEmail: null, enrollments: [], codes: [], payments: [], results: [], reviews: [], customLessons: [], teacherVideos: [], completedLessons: {} };
 }
 
 export function loadDB(): DB {
@@ -345,7 +361,7 @@ export async function syncFromSupabase(): Promise<void> {
 export async function uploadLessonVideo(
   file: File,
   lessonId: string,
-): Promise<{ ok: boolean; url?: string; error?: string }> {
+): Promise<{ ok: boolean; url?: string; path?: string; error?: string }> {
   const client = getSupabase();
   if (!client) {
     return { ok: false, error: "Supabase غير مضبوط بعد — فعّل Supabase وأنشئ bucket باسم lesson-videos أولًا (الخطوات في README). الفيديو لم يُرفع." };
@@ -371,7 +387,7 @@ export async function uploadLessonVideo(
     .then(({ error: updateError }) => {
       if (updateError) console.warn("تعذّر حفظ رابط الفيديو على الدرس:", updateError.message);
     });
-  return { ok: true, url: data.publicUrl };
+  return { ok: true, url: data.publicUrl, path };
 }
 
 export function currentUser(): User | null {
@@ -753,6 +769,32 @@ export function listLessons(unitId?: string): CustomLesson[] {
   return unitId ? all.filter((l) => l.unitId === unitId) : all;
 }
 
+// ---------- فيديوهات المعلم المرتبطة بالدروس ----------
+// تُحفظ في المخزن المحلي تحت حقل teacherVideos (نفس مفتاح bacaloria-eng-v1).
+// ملاحظة: رفع الملف الفعلي يتم عبر uploadLessonVideo (يحتاج Supabase مضبوطًا
+// وbucket باسم lesson-videos)؛ وإن لم يكن Supabase مضبوطًا يُسجَّل رابط
+// الفيديو فقط عبر saveTeacherVideo مع status "link" ورسالة واضحة للمعلم.
+export function saveTeacherVideo(v: Omit<TeacherVideo, "id" | "createdAt">): TeacherVideo {
+  const db = loadDB();
+  const full: TeacherVideo = { ...v, id: `tv-${Date.now().toString(36)}`, createdAt: new Date().toISOString() };
+  const videos = db.teacherVideos ?? [];
+  // فيديو واحد لكل درس: استبدال الفيديو القديم لنفس الدرس إن وُجد.
+  const i = videos.findIndex((x) => x.unitId === full.unitId && x.lessonId === full.lessonId);
+  if (i >= 0) videos[i] = full;
+  else videos.push(full);
+  db.teacherVideos = videos;
+  saveDB(db);
+  return full;
+}
+
+export function listTeacherVideos(): TeacherVideo[] {
+  return loadDB().teacherVideos ?? [];
+}
+
+export function teacherVideoFor(unitId: string, lessonId: string): TeacherVideo | undefined {
+  return listTeacherVideos().find((v) => v.unitId === unitId && v.lessonId === lessonId);
+}
+
 // ---------- مراجعة المعلم للمحتوى ----------
 export function listReviews(): Review[] {
   return loadDB().reviews;
@@ -766,21 +808,31 @@ export type ReviewItem = { id: string; title: string };
 
 export function teacherReviewItems(): ReviewItem[] {
   const items: ReviewItem[] = [];
-  for (const l of UNIT_1.lessons) {
-    items.push(
-      { id: `${l.id}-summary`, title: `ملخص الدرس — ${l.titleEn}` },
-      { id: `${l.id}-reading`, title: `نص القراءة — ${l.titleEn}` },
-      { id: `${l.id}-images`, title: `صور شروح — ${l.titleEn}` },
-      { id: `${l.id}-bank`, title: `بنك أسئلة — ${l.titleEn}` },
-      { id: `${l.id}-quiz`, title: `اختبار تفاعلي — ${l.titleEn}` },
-      { id: `${l.id}-jre`, title: `سؤال JRE — ${l.titleEn}` },
-      { id: `${l.id}-homework`, title: `الواجب المنزلي — ${l.titleEn}` },
-    );
-  }
-  for (const m of WEEKLY_MODELS) {
-    items.push({ id: `weekly-${m.id}`, title: `التقييم الأسبوعي — ${m.title}` });
-  }
-  items.push({ id: "unit-1-test", title: "اختبار الوحدة الأولى — 10 أسئلة" });
+  const allUnits = [UNIT_1, UNIT_2, UNIT_3, UNIT_4, UNIT_5, UNIT_6, UNIT_7, UNIT_8, UNIT_9, UNIT_10];
+  const weeklyByUnit: { id: string; title: string }[][] = [
+    WEEKLY_MODELS, WEEKLY_MODELS_2, WEEKLY_MODELS_3, WEEKLY_MODELS_4, WEEKLY_MODELS_5,
+    WEEKLY_MODELS_6, WEEKLY_MODELS_7, WEEKLY_MODELS_8, WEEKLY_MODELS_9, WEEKLY_MODELS_10,
+  ];
+  allUnits.forEach((unit, ui) => {
+    for (const l of unit.lessons) {
+      items.push(
+        { id: `${l.id}-summary`, title: `ملخص الدرس — ${l.titleEn}` },
+        { id: `${l.id}-reading`, title: `نص القراءة — ${l.titleEn}` },
+        { id: `${l.id}-images`, title: `صور شروح — ${l.titleEn}` },
+        { id: `${l.id}-bank`, title: `بنك أسئلة — ${l.titleEn}` },
+        { id: `${l.id}-quiz`, title: `اختبار تفاعلي — ${l.titleEn}` },
+        { id: `${l.id}-jre`, title: `سؤال JRE — ${l.titleEn}` },
+        { id: `${l.id}-homework`, title: `الواجب المنزلي — ${l.titleEn}` },
+      );
+    }
+    // معرّفات الوحدة الأولى تبقى كما كانت (weekly-A…) حتى لا تضيع
+    // مراجعاتها المحفوظة؛ وباقي الوحدات تُميَّز بمعرّف وحدتها.
+    const weeklyPrefix = ui === 0 ? "weekly" : `weekly-${unit.id}`;
+    for (const m of weeklyByUnit[ui] ?? []) {
+      items.push({ id: `${weeklyPrefix}-${m.id}`, title: `التقييم الأسبوعي — ${m.title}` });
+    }
+    items.push({ id: `${unit.id}-test`, title: `اختبار الوحدة ${["الأولى", "الثانية", "الثالثة", "الرابعة", "الخامسة", "السادسة", "السابعة", "الثامنة", "التاسعة", "العاشرة"][ui]} — 10 أسئلة` });
+  });
   items.push(
     { id: "story-ch1-summary", title: `ملخص القصة — ${STORY.title}` },
     { id: "story-ch1-questions", title: "أسئلة القصة التلخيصية — الفصل الأول" },
@@ -789,7 +841,7 @@ export function teacherReviewItems(): ReviewItem[] {
   return items;
 }
 
-export function setReview(itemId: string, itemTitle: string, status: "approved" | "changes", note: string, by: string) {
+export function setReview(itemId: string, itemTitle: string, status: "approved" | "changes" | "reviewed", note: string, by: string) {
   const db = loadDB();
   const existing = db.reviews.find((r) => r.itemId === itemId);
   if (existing) {

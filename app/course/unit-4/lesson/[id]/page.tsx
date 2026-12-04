@@ -3,8 +3,8 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { UNIT_4 } from "../../../../../lib/data";
-import { BooksNotice, LessonPlayer, LockCard, ProgressBar, Quiz, SectionHead, useUser } from "../../../../../components/ui";
-import { hasAccess, markLessonDone, ownsUnitOrTerm, completedLessons } from "../../../../../lib/store";
+import { BooksNotice, FlashCard, LessonPlayer, LessonReviewStrip, LockCard, ProgressBar, Quiz, SectionHead, useUser } from "../../../../../components/ui";
+import { hasAccess, markLessonDone, ownsUnitOrTerm, completedLessons, teacherVideoFor } from "../../../../../lib/store";
 
 const SECTIONS = [
   { id: "watch", n: "01", title: "شرح" },
@@ -30,6 +30,13 @@ export default function LessonPage() {
   const revisionAccess = user ? hasAccess(user.email, { kind: "revision", lessonId: lesson.id, unitId: lesson.unitId }) : false;
   const lessonIndex = UNIT_4.lessons.findIndex((l) => l.id === id);
   const progress = user ? Math.round((completedLessons(user.email).length / UNIT_4.lessons.length) * 100) : 0;
+  const teacherVideo = teacherVideoFor(lesson.unitId, lesson.id);
+  const sections = [
+    ...SECTIONS,
+    ...(lesson.vocabulary?.length ? [{ id: "vocab", n: "06", title: "فلاش كارد" }] : []),
+    ...(lesson.grammar?.length ? [{ id: "grammar", n: "07", title: "قواعد الدرس" }] : []),
+    ...(lesson.translation?.length ? [{ id: "translation", n: "08", title: "الترجمة" }] : []),
+  ];
 
   return (
     <div className="space-y-8">
@@ -54,7 +61,7 @@ export default function LessonPage() {
 
       {/* ===== روابط الأقسام ===== */}
       <nav className="flex flex-wrap gap-2" aria-label="أقسام الدرس">
-        {SECTIONS.map((s) => (
+        {sections.map((s) => (
           <a key={s.id} href={`#${s.id}`} className="rounded-full border-2 border-brand-200 bg-white px-4 py-2 text-sm font-bold text-brand-800 hover:border-brand-600 hover:bg-brand-50">
             {s.n} — {s.title}
           </a>
@@ -71,8 +78,21 @@ export default function LessonPage() {
           videoMinutes={lesson.videoMinutes}
           checkIn={lesson.checkIn}
           onDone={() => user && markLessonDone(user.email, lesson.id)}
+          videoUrl={teacherVideo?.videoUrl}
         />
+        {!teacherVideo && (
+          <div className="rounded-2xl border-2 border-dashed border-gold-400 bg-amber-50 p-5 text-center shadow-card">
+            <p className="text-lg font-black text-brand-900">🎬 فيديو الشرح للمعلم — قريبًا</p>
+            <p className="mt-1 text-sm font-bold text-slate-600">المعلم لسه ما رفعش فيديو الشرح لهذا الدرس — المعاينة المجانية (5 دقائق) متاحة فور رفعه.</p>
+            {user?.role === "teacher" && (
+              <Link href="/teacher" className="btn-gold mt-3 px-4 py-2 text-sm">ارفع الفيديو من لوحتك</Link>
+            )}
+          </div>
+        )}
       </section>
+
+      {/* ===== حالة مراجعة الدرس — للمعلم فقط ===== */}
+      {user?.role === "teacher" && <LessonReviewStrip lessonId={lesson.id} />}
 
       {/* ===== صورة الدرس ===== */}
       {lesson.image && (
@@ -95,6 +115,62 @@ export default function LessonPage() {
         </div>
         <p className="mt-4 text-base leading-8 text-slate-700"><b className="text-brand-900">القراءة:</b> {lesson.reading}</p>
       </section>
+
+      {/* ===== بطاقات الكلمات — فلاش كارد ===== */}
+      {lesson.vocabulary && lesson.vocabulary.length > 0 && (
+        <section id="vocab" className="scroll-mt-24">
+          <SectionHead eyebrow="فلاش كارد" title="بطاقات الكلمات — فلاش كارد" sub="اضغط على أي بطاقة لقلبها وعرض المعنى والنطق والمثال — احفظ الكلمة ثم اقلبها للتأكد." />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {lesson.vocabulary.map((v) => (
+              <FlashCard key={v.word} word={v.word} meaning={v.meaning} pronunciation={v.pronunciation} example={v.example} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ===== قواعد الدرس ===== */}
+      {lesson.grammar && lesson.grammar.length > 0 && (
+        <section id="grammar" className="scroll-mt-24 space-y-3">
+          <SectionHead eyebrow="قواعد الدرس" title="قواعد الدرس" sub="شرح القاعدة مع أمثلة من كتاب المقرر الرسمي." />
+          {lesson.grammar.map((g) => (
+            <div key={g.title} className="card">
+              <h3 className="text-lg font-black text-brand-900">{g.title}</h3>
+              <p className="mt-2 text-base leading-8 text-slate-700">{g.explanation}</p>
+              <ul className="mt-2 list-disc space-y-1 pr-5 text-base leading-8 text-slate-700" dir="ltr">
+                {g.examples.map((ex) => <li key={ex}>{ex}</li>)}
+              </ul>
+              {g.source && <p className="mt-2 text-xs font-bold text-muted">المصدر: {g.source}</p>}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* ===== الترجمة ===== */}
+      {lesson.translation && lesson.translation.length > 0 && (
+        <section id="translation" className="card scroll-mt-24">
+          <SectionHead eyebrow="الترجمة" title="الترجمة" sub="جمل الدرس بالإنجليزية وما يقابلها بالعربية." />
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm font-bold">
+              <thead>
+                <tr className="bg-brand-50 text-brand-900">
+                  <th className="border border-slate-200 px-3 py-2 text-right">الإنجليزية</th>
+                  <th className="border border-slate-200 px-3 py-2 text-right">العربية</th>
+                  <th className="border border-slate-200 px-3 py-2 text-right">المصدر</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lesson.translation.map((t, i) => (
+                  <tr key={i} className="odd:bg-white even:bg-slate-50">
+                    <td className="border border-slate-200 px-3 py-2" dir="ltr">{t.en}</td>
+                    <td className="border border-slate-200 px-3 py-2">{t.ar}</td>
+                    <td className="border border-slate-200 px-3 py-2 text-xs text-muted">{t.source ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* ===== 03 صور الشروح ===== */}
       <section id="images" className="scroll-mt-24">

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { COURSES, UNITS } from "../../lib/data";
+import { COURSES, UNITS, UNITS_TERM2 } from "../../lib/data";
 import { BooksNotice } from "../../components/ui";
 
 export default function CoursesPage() {
@@ -19,13 +19,23 @@ export default function CoursesPage() {
               <div className="mt-4 space-y-2">
                 <Link href="/course/unit-1" className="inline-block btn-primary">فتح المقرر — الوحدة الأولى</Link>
                 <div className="flex flex-wrap gap-2 pt-1">
+                  <span className="w-full text-xs font-black text-slate-500">الترم الأول — Units 1–5:</span>
                   {UNITS.map((u, i) => (
                     <Link key={u.id} href={`/course/${u.id}`} className="rounded-full border-2 border-brand-200 bg-white px-3 py-1.5 text-xs font-bold text-brand-800 hover:border-brand-600 hover:bg-brand-50">
                       الوحدة {i + 1}: {u.titleEn}
                     </Link>
                   ))}
+                  <span className="w-full pt-2 text-xs font-black text-slate-500">الترم الثاني — Units 6–10:</span>
+                  {UNITS_TERM2.map((u, i) => (
+                    <Link key={u.id} href={`/course/${u.id}`} className="rounded-full border-2 border-brand-200 bg-white px-3 py-1.5 text-xs font-bold text-brand-800 hover:border-brand-600 hover:bg-brand-50">
+                      الوحدة {i + 6}: {u.titleEn}
+                    </Link>
+                  ))}
                   <Link href="/story" className="rounded-full border-2 border-gold-400 bg-white px-3 py-1.5 text-xs font-bold text-brand-800 hover:bg-gold-50">
                     القصة — The Lost World
+                  </Link>
+                  <Link href="/review" className="rounded-full border-2 border-gold-400 bg-white px-3 py-1.5 text-xs font-bold text-brand-800 hover:bg-gold-50">
+                    المراجعات — REVIEW 1 وREVIEW 2 والنهائية
                   </Link>
                 </div>
               </div>

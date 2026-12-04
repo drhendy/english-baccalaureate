@@ -1,9 +1,9 @@
 "use client";
 import { useState } from "react";
-import { SectionHead, StatCard, useUser } from "../../components/ui";
-import { UNIT_1 } from "../../lib/data";
+import { SectionHead, StatCard, reviewBadgeClass, reviewStatusLabel, useUser } from "../../components/ui";
+import { ALL_UNITS } from "../../lib/data";
 import { supabaseConfigured } from "../../lib/supabase";
-import { listUsers, setReview, listReviews, teacherReviewItems, addLesson, listLessons, uploadLessonVideo, type Review } from "../../lib/store";
+import { listUsers, setReview, listReviews, teacherReviewItems, addLesson, listLessons, uploadLessonVideo, saveTeacherVideo, listTeacherVideos, type Review } from "../../lib/store";
 
 function listResults() {
   return (typeof window === "undefined" ? [] : JSON.parse(localStorage.getItem("bacaloria-eng-v1") ?? "{}").results ?? []) as { userEmail: string; quizId: string; percent: number }[];
@@ -11,9 +11,9 @@ function listResults() {
 
 // صلاحيات المعلم — تُعرض في بطاقة واضحة أعلى اللوحة.
 const TEACHER_PERMISSIONS = [
-  "إضافة دروس جديدة للمقرر — تظهر للطلاب في صفحة الوحدة بعلامة «أضافه المعلم»",
+  "إضافة فيديو شرح لأي درس في أي وحدة من الوحدات العشر — رفع ملف فيديو أو تسجيل رابط فيديو",
+  "إضافة دروس جديدة لأي وحدة — تظهر للطلاب في صفحة الوحدة بعلامة «أضافه المعلم»",
   "مراجعة كل محتوى المقرر — ملخصات ونصوص قراءة وبنوك أسئلة واختبارات وواجبات وتقييمات أسبوعية والقصة",
-  "رفع فيديو شرح للدروس من جهازك",
   "متابعة أداء الطلاب — نتائج الاختبارات والمتوسط لكل طالب",
   "إدارة بنك الأسئلة والاختبارات — اعتمادها أو طلب تعديلات عليها بملاحظة للمساعد",
 ];
@@ -30,9 +30,12 @@ export default function TeacherPage() {
   const [videoUrl, setVideoUrl] = useState("");
   const [videoMinutes, setVideoMinutes] = useState("");
   const [lessonMsg, setLessonMsg] = useState("");
-  // رفع فيديو شرح — رفع فعلي إلى Supabase Storage (bucket lesson-videos).
-  const [uploadLessonId, setUploadLessonId] = useState(UNIT_1.lessons[0]?.id ?? "lesson-1");
+  // رفع فيديو شرح مرتبط بدرس — رفع فعلي إلى Supabase Storage (bucket lesson-videos)
+  // أو تسجيل رابط فيديو عند عدم ضبط Supabase.
+  const [uploadUnitId, setUploadUnitId] = useState("unit-1");
+  const [uploadLessonId, setUploadLessonId] = useState(ALL_UNITS[0].lessons[0]?.id ?? "lesson-1");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadLink, setUploadLink] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState("");
   const [uploadedUrl, setUploadedUrl] = useState("");
@@ -59,7 +62,9 @@ export default function TeacherPage() {
   const reviewItems = teacherReviewItems();
   const pending = reviewItems.filter((i) => !statusOf(i.id)).length;
   const approved = reviewItems.filter((i) => statusOf(i.id)?.status === "approved").length;
+  const reviewed = reviewItems.filter((i) => statusOf(i.id)?.status === "reviewed").length;
   const myLessons = listLessons().filter((l) => l.createdBy === user.email);
+  const myVideos = listTeacherVideos().filter((v) => v.createdBy === user.email);
 
   return (
     <div className="space-y-8" key={refresh}>
@@ -69,10 +74,11 @@ export default function TeacherPage() {
         <p className="font-bold text-muted">صفحة إدارة المعلم: تضيف الدروس، وتراجع كل محتوى المقرر، وترفع فيديو الشرح، وتتابع أداء الطلاب.</p>
       </div>
 
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="طلاب مسجلون" value={`${students.length}`} sub="طالب على المنصة" />
         <StatCard label="عناصر محتوى بانتظار مراجعتك" value={`${pending}`} sub={`من أصل ${reviewItems.length} عنصرًا`} />
         <StatCard label="عناصر معتمدة" value={`${approved}`} sub="اعتمدتها من محتوى المقرر" />
+        <StatCard label="عناصر تمت مراجعتها" value={`${reviewed}`} sub="راجعتها كاملة ✓" />
       </section>
 
       {/* ===== بطاقة صلاحيات المعلم ===== */}
@@ -90,7 +96,8 @@ export default function TeacherPage() {
           onSubmit={(e) => {
             e.preventDefault();
             addLesson({ unitId, titleEn: titleEn.trim(), titleAr: titleAr.trim(), summary: summary.trim(), videoUrl: videoUrl.trim(), videoMinutes: videoMinutes.trim() || "5–10 دقائق", createdBy: user.email });
-            setLessonMsg(`تمت إضافة الدرس «${titleEn.trim()}» — ظهر دلوقتي في صفحة الوحدة الأولى.`);
+            const unitTitle = ALL_UNITS.find((u) => u.id === unitId)?.titleEn ?? unitId;
+            setLessonMsg(`تمت إضافة الدرس «${titleEn.trim()}» — ظهر دلوقتي في صفحة الوحدة (${unitTitle}).`);
             setTitleEn(""); setTitleAr(""); setSummary(""); setVideoUrl(""); setVideoMinutes("");
             setRefresh((r) => r + 1);
           }}
@@ -98,7 +105,9 @@ export default function TeacherPage() {
         >
           <label className="text-sm font-black text-brand-900">الوحدة
             <select value={unitId} onChange={(e) => setUnitId(e.target.value)} className="input mt-1 w-full">
-              <option value="unit-1">الوحدة الأولى — Living Well in a Complex World</option>
+              {ALL_UNITS.map((u) => (
+                <option key={u.id} value={u.id}>{u.titleAr} — {u.titleEn}</option>
+              ))}
             </select>
           </label>
           <label className="text-sm font-black text-brand-900">مدة الفيديو
@@ -127,49 +136,108 @@ export default function TeacherPage() {
       </section>
 
       <section className="card">
-        <SectionHead eyebrow="رفع المحتوى" title="رفع درس شرح جديد (فيديو)" sub="ارفع فيديو الشرح للدرس من جهازك — يُحفظ فورًا في Supabase Storage (bucket lesson-videos) ويُسجَّل رابطه على الدرس. من دون ضبط Supabase يظهر تنبيه واضح ولا يُرفع شيء." />
+        <SectionHead eyebrow="رفع المحتوى" title="فيديو شرح مرتبط بدرس" sub="اختر الوحدة ثم الدرس، وارفع ملف فيديو (Supabase Storage — bucket lesson-videos) أو سجّل رابط فيديو. يُحفظ فورًا ويرتبط بالدرس ويظهر مشغَّلًا في صفحته." />
         {!supabaseConfigured() && (
           <p className="mb-3 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm font-black text-amber-800">
-            ⚠️ رفع الفيديو متوقف الآن: Supabase غير مضبوط بعد. فعّل Supabase وأنشئ bucket باسم lesson-videos (الخطوات خطوة بخطوة في README.md)، ثم أعد النشر وارفع من هنا.
+            ⚠️ رفع ملف الفيديو متوقف الآن: Supabase غير مضبوط بعد. فعّل Supabase وأنشئ bucket باسم lesson-videos (الخطوات خطوة بخطوة في README.md) لرفع الملفات — وفي الوقت الحالي تقدر تسجّل رابط فيديو ويرتبط بالدرس فورًا.
           </p>
         )}
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!uploadFile) { setUploadMsg("اختار ملف فيديو أولًا."); return; }
-            if (!supabaseConfigured()) {
-              setUploadMsg("Supabase غير مضبوط بعد — فعّل Supabase وأنشئ bucket باسم lesson-videos أولًا (الخطوات في README). الفيديو لم يُرفع.");
-              return;
-            }
-            setUploading(true);
+            const unit = ALL_UNITS.find((u) => u.id === uploadUnitId);
+            const lesson = unit?.lessons.find((l) => l.id === uploadLessonId);
+            if (!lesson) { setUploadMsg("اختار الدرس أولًا."); return; }
             setUploadMsg("");
             setUploadedUrl("");
-            const res = await uploadLessonVideo(uploadFile, uploadLessonId);
-            setUploading(false);
-            if (res.ok) {
+            // رفع ملف فيديو — يحتاج Supabase مضبوطًا.
+            if (uploadFile) {
+              if (!supabaseConfigured()) {
+                setUploadMsg("رفع الملف يحتاج Supabase مضبوطًا وbucket باسم lesson-videos — فعّلهما أولًا، أو سجّل رابط فيديو بدلًا من ذلك. الفيديو لم يُرفع.");
+                return;
+              }
+              setUploading(true);
+              const res = await uploadLessonVideo(uploadFile, uploadLessonId);
+              setUploading(false);
+              if (!res.ok) { setUploadMsg(res.error ?? "تعذّر رفع الفيديو."); return; }
+              saveTeacherVideo({ unitId: uploadUnitId, lessonId: uploadLessonId, lessonTitle: lesson.titleEn, videoUrl: res.url, storagePath: res.path, status: "uploaded", createdBy: user.email });
               setUploadedUrl(res.url ?? "");
-              setUploadMsg(`تم رفع الفيديو بنجاح — محفوظ في التخزين وسُجِّل رابطه على الدرس.`);
+              setUploadMsg(`تم رفع الفيديو بنجاح وربطه بدرس «${lesson.titleEn}» — يظهر مشغَّلًا في صفحة الدرس فورًا.`);
               setUploadFile(null);
-            } else {
-              setUploadMsg(res.error ?? "تعذّر رفع الفيديو.");
+              setRefresh((r) => r + 1);
+              return;
             }
+            // تسجيل رابط فيديو فقط — يعمل حتى من دون Supabase.
+            if (uploadLink.trim()) {
+              saveTeacherVideo({ unitId: uploadUnitId, lessonId: uploadLessonId, lessonTitle: lesson.titleEn, videoUrl: uploadLink.trim(), status: "link", createdBy: user.email });
+              setUploadedUrl(uploadLink.trim());
+              setUploadMsg(`تم حفظ رابط الفيديو وربطه بدرس «${lesson.titleEn}» — يظهر مشغَّلًا في صفحة الدرس فورًا.`);
+              setUploadLink("");
+              setRefresh((r) => r + 1);
+              return;
+            }
+            setUploadMsg("اختار ملف فيديو أو سجّل رابط فيديو أولًا.");
           }}
-          className="grid gap-3 md:grid-cols-3"
+          className="grid gap-3 md:grid-cols-2"
         >
-          <select value={uploadLessonId} onChange={(e) => setUploadLessonId(e.target.value)} className="input" required>
-            {UNIT_1.lessons.map((l) => <option key={l.id} value={l.id}>{l.titleEn}</option>)}
-          </select>
-          <input
-            type="file"
-            accept="video/*"
-            className="input"
-            onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-          />
-          <button className="btn-primary" disabled={uploading}>{uploading ? "جارٍ الرفع…" : "رفع الفيديو"}</button>
+          <label className="text-sm font-black text-brand-900">الوحدة
+            <select
+              value={uploadUnitId}
+              onChange={(e) => {
+                const u = ALL_UNITS.find((x) => x.id === e.target.value);
+                setUploadUnitId(e.target.value);
+                setUploadLessonId(u?.lessons[0]?.id ?? "");
+              }}
+              className="input mt-1 w-full"
+            >
+              {ALL_UNITS.map((u) => (
+                <option key={u.id} value={u.id}>{u.titleAr} — {u.titleEn}</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm font-black text-brand-900">الدرس
+            <select value={uploadLessonId} onChange={(e) => setUploadLessonId(e.target.value)} className="input mt-1 w-full" required>
+              {(ALL_UNITS.find((u) => u.id === uploadUnitId)?.lessons ?? []).map((l) => (
+                <option key={l.id} value={l.id}>{l.titleEn} — {l.titleAr}</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm font-black text-brand-900">ملف فيديو من جهازك
+            <input
+              type="file"
+              accept="video/*"
+              className="input mt-1 w-full"
+              onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
+          <label className="text-sm font-black text-brand-900">أو رابط فيديو (يوتيوب / ملف مباشر)
+            <input value={uploadLink} onChange={(e) => setUploadLink(e.target.value)} placeholder="https://…" dir="ltr" className="input mt-1 w-full" />
+          </label>
+          <button className="btn-primary md:col-span-2" disabled={uploading}>{uploading ? "جارٍ الرفع…" : "حفظ الفيديو وربطه بالدرس"}</button>
         </form>
         {uploadMsg && <p className="mt-3 text-sm font-black text-brand-800">{uploadMsg}</p>}
         {uploadedUrl && (
           <p className="mt-2 break-all text-sm font-bold text-muted" dir="ltr">{uploadedUrl}</p>
+        )}
+        <h3 className="mt-6 text-lg font-black text-brand-900">فيديوهاتي ({myVideos.length})</h3>
+        {myVideos.length === 0 ? (
+          <p className="mt-2 text-sm font-bold text-muted">لسه ما رفعتش فيديوهات — أول فيديو ترفعه أو تسجّل رابطه يظهر هنا وفي صفحة الدرس.</p>
+        ) : (
+          <ul className="mt-3 space-y-2 text-sm font-bold">
+            {myVideos.map((v) => {
+              const unitTitle = ALL_UNITS.find((u) => u.id === v.unitId);
+              return (
+                <li key={v.id} className="row-item">
+                  <span>{unitTitle?.titleAr ?? v.unitId} — {v.lessonTitle}</span>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className={`badge ${v.status === "uploaded" ? "bg-green-100 text-green-800" : "bg-brand-50 text-brand-700"}`}>{v.status === "uploaded" ? "📤 مرفوع" : "🔗 رابط"}</span>
+                    <span className="text-xs text-muted">{new Date(v.createdAt).toLocaleDateString("ar-EG")}</span>
+                    {v.videoUrl && <a href={v.videoUrl} target="_blank" rel="noreferrer" className="text-brand-600 hover:text-brand-700">مشاهدة ←</a>}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 
@@ -177,16 +245,15 @@ export default function TeacherPage() {
       <section className="rounded-3xl border-2 border-gold-400 bg-amber-50/60 p-6 shadow-lift md:p-8">
         <span className="badge-gold">🔍 زر مراجعة المعلم للمحتوى</span>
         <h2 className="mt-2 text-2xl font-black text-brand-900 md:text-3xl">مراجعة كل محتوى المقرر</h2>
-        <p className="mt-1 font-bold text-muted">لكل عنصر زر: اعتماد أو طلب تعديلات — وملاحظة للمساعد (اختياري). القائمة تشمل كل درس (الملخص، نص القراءة، صور الشروح، بنك الأسئلة، الاختبار التفاعلي، سؤال JRE، الواجب المنزلي)، والتقييم الأسبوعي واختبار الوحدة، وملخص القصة وأسئلتها. راجع كل عنصر قبل أن يعتمد نهائيًا في المنصة.</p>
+        <p className="mt-1 font-bold text-muted">لكل عنصر ثلاثة أزرار: اعتماد، أو طلب تعديلات، أو «✓ تمت المراجعة» للعنصر الذي راجعته كاملًا — وملاحظة للمساعد (اختياري). القائمة تشمل كل درس (الملخص، نص القراءة، صور الشروح، بنك الأسئلة، الاختبار التفاعلي، سؤال JRE، الواجب المنزلي)، والتقييم الأسبوعي واختبار الوحدة، وملخص القصة وأسئلتها. راجع كل عنصر قبل أن يعتمد نهائيًا في المنصة.</p>
         <div className="mt-5 space-y-3">
           {reviewItems.map((item) => {
             const st = statusOf(item.id);
-            const statusLabel = st ? (st.status === "approved" ? "✅ معتمد" : st.status === "changes" ? "✏️ يحتاج تعديلات" : "⏳ بانتظار المراجعة") : "⏳ بانتظار المراجعة";
             return (
               <div key={item.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-lg font-black text-brand-900">{item.title}</p>
-                  <span className={`badge ${st?.status === "approved" ? "bg-green-100 text-green-800" : st?.status === "changes" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{statusLabel}</span>
+                  <span className={`badge ${reviewBadgeClass(st?.status)}`}>{reviewStatusLabel(st?.status ?? "pending")}</span>
                 </div>
                 {st?.note && <p className="mt-1 text-sm font-bold text-muted">ملاحظتك: {st.note}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -198,6 +265,7 @@ export default function TeacherPage() {
                   />
                   <button onClick={() => { setReview(item.id, item.title, "approved", notes[item.id] ?? "", user.email); setRefresh((r) => r + 1); }} className="btn-success">✓ اعتماد</button>
                   <button onClick={() => { setReview(item.id, item.title, "changes", notes[item.id] ?? "", user.email); setRefresh((r) => r + 1); }} className="btn-warn">✏️ طلب تعديلات</button>
+                  <button onClick={() => { setReview(item.id, item.title, "reviewed", notes[item.id] ?? "", user.email); setRefresh((r) => r + 1); }} className="btn bg-violet-600 text-white hover:bg-violet-700">✓ تمت المراجعة</button>
                 </div>
               </div>
             );

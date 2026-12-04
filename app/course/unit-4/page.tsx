@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { UNIT_4, WEEKLY_MODELS_4, HOME_ASSESSMENTS_4, STORY_CHAPTERS_2_10, BOOKS_PENDING } from "../../../lib/data";
 import { listLessons, type CustomLesson } from "../../../lib/store";
-import { BooksNotice } from "../../../components/ui";
+import { BooksNotice, UnitReviewSummary, useUser } from "../../../components/ui";
 
 const CHAPTER = STORY_CHAPTERS_2_10[2];
 
@@ -33,6 +33,7 @@ function TeacherLessons() {
 }
 
 export default function Unit4Page() {
+  const user = useUser();
   return (
     <div className="space-y-8">
       <div>
@@ -42,6 +43,9 @@ export default function Unit4Page() {
         <p className="mt-2 text-sm text-slate-600">من كتاب التقييمات (PDF ص 50–64) — كل سؤال موثق بمرجعه في بنك الأسئلة.</p>
       </div>
       <BooksNotice />
+
+      {/* ===== حالة مراجعة الوحدة — للمعلم فقط ===== */}
+      {user?.role === "teacher" && <UnitReviewSummary unitId="unit-4" />}
 
       <section>
         <h2 className="text-xl font-black">الدروس الأربعة</h2>
