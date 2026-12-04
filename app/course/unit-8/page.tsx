@@ -38,7 +38,7 @@ export default function Unit8Page() {
     <div className="space-y-8">
       <div>
         <p className="text-sm font-bold text-brand-600">إنجليزي — ثانية ثانوي بكالوريا • الترم الثاني • {UNIT_8.concept}</p>
-        <h1 className="mt-1 text-3xl font-black text-brand-900">Unit 5: {UNIT_8.titleEn}</h1>
+        <h1 className="mt-1 text-3xl font-black text-brand-900">Unit 8: {UNIT_8.titleEn}</h1>
         <p className="text-xl font-bold text-slate-700">{UNIT_8.titleAr}</p>
         <p className="mt-2 text-sm text-slate-600">من كتاب المقرر Part 2 — كل سؤال موثق بمرجعه في بنك الأسئلة.</p>
       </div>
