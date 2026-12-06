@@ -69,6 +69,46 @@ export const COURSES = [
   },
 ];
 
+// ===== مقررات الصف الثاني الثانوي — نظام البكالوريا المصرية =====
+// حسب القرار الوزاري (المصدر: المصري اليوم عن القرار الوزاري).
+// لا توجد مواد خارج هذه القائمة؛ وأي مادة بلا محتوى بعد تحمل شارة «قريبًا».
+export type Grade2Subject = {
+  id: string;
+  name: string;
+  group: "core" | "track" | "other"; // أساسية مشتركة | تخصص حسب المسار | مقررات أخرى
+  track?: string; // اسم المسار لمادة التخصص
+  countsInTotal: boolean; // تدخل في المجموع؟
+  note: string;
+  status: "available" | "soon";
+  href?: string; // رابط المقرر المتاح فقط
+};
+
+export const GRADE_2_SUBJECTS: Grade2Subject[] = [
+  // المواد الأساسية المشتركة — تدخل المجموع
+  { id: "arabic", name: "اللغة العربية", group: "core", countsInTotal: true, note: "مادة أساسية مشتركة لكل المسارات الأربعة", status: "soon" },
+  { id: "english", name: "اللغة الإنجليزية", group: "core", countsInTotal: true, note: "اللغة الأجنبية الأولى — مادة أساسية لكل المسارات الأربعة", status: "available", href: "/courses" },
+  { id: "history", name: "التاريخ", group: "core", countsInTotal: true, note: "مادة أساسية مشتركة لكل المسارات الأربعة", status: "soon" },
+  // مواد التخصص حسب المسار — يختار الطالب مادة واحدة من مواد مساره
+  { id: "physics", name: "الفيزياء", group: "track", track: "مسار الطب وعلوم الحياة", countsInTotal: true, note: "يختار الطالب مادة واحدة من مواد المسار", status: "soon" },
+  { id: "math", name: "الرياضيات", group: "track", track: "مسار الطب وعلوم الحياة", countsInTotal: true, note: "يختار الطالب مادة واحدة من مواد المسار", status: "soon" },
+  { id: "chemistry", name: "الكيمياء", group: "track", track: "مسار الهندسة وعلوم الحاسب", countsInTotal: true, note: "يختار الطالب مادة واحدة من مواد المسار", status: "soon" },
+  { id: "programming-ai", name: "البرمجة والذكاء الاصطناعي", group: "track", track: "مسار الهندسة وعلوم الحاسب", countsInTotal: true, note: "يختار الطالب مادة واحدة من مواد المسار", status: "soon" },
+  { id: "accounting", name: "المحاسبة", group: "track", track: "مسار الأعمال", countsInTotal: true, note: "يختار الطالب مادة واحدة من مواد المسار", status: "soon" },
+  { id: "business-admin", name: "إدارة الأعمال", group: "track", track: "مسار الأعمال", countsInTotal: true, note: "يختار الطالب مادة واحدة من مواد المسار", status: "soon" },
+  { id: "psychology", name: "علم النفس", group: "track", track: "مسار الآداب والفنون", countsInTotal: true, note: "يختار الطالب مادة واحدة من مواد المسار", status: "soon" },
+  { id: "second-language", name: "اللغة الأجنبية الثانية", group: "track", track: "مسار الآداب والفنون", countsInTotal: true, note: "يختار الطالب مادة واحدة من مواد المسار", status: "soon" },
+  // مقررات أخرى — لا تدخل المجموع
+  { id: "financial-culture", name: "الثقافة المالية", group: "other", countsInTotal: false, note: "مقررة ولا تدخل المجموع", status: "soon" },
+  { id: "sports", name: "التربية الرياضية", group: "other", countsInTotal: false, note: "نشاط إلزامي", status: "soon" },
+];
+
+export const GRADE_2_TRACKS = [
+  "مسار الطب وعلوم الحياة",
+  "مسار الهندسة وعلوم الحاسب",
+  "مسار الأعمال",
+  "مسار الآداب والفنون",
+];
+
 export const UNIT_1: Unit = {
   id: "unit-1",
   titleEn: "Living Well in a Complex World",

@@ -46,6 +46,34 @@ export default function Home() {
         </div>
       </section>
 
+      {/* ===== اختار صفك الدراسي ===== */}
+      <section>
+        <SectionHead
+          eyebrow="نظام البكالوريا"
+          title="اختار صفك الدراسي"
+          sub="ابدأ من صفك: مقررات الصف الثاني الثانوي متاحة الآن، ومقررات الصف الثالث الثانوي تحت الإنشاء."
+        />
+        <div className="grid gap-4 md:grid-cols-2">
+          <Link href="/grade/second" className="card-hover border-t-4 border-t-brand-600">
+            <span className="badge-brand">✅ متاح الآن</span>
+            <h3 className="mt-3 text-2xl font-black text-brand-900">الصف الثاني الثانوي</h3>
+            <p className="mt-1 text-sm leading-7 text-muted">
+              مقررات الصف الثاني الثانوي بنظام البكالوريا — المواد الأساسية المشتركة ومواد التخصص حسب المسار.
+              اللغة الإنجليزية متاحة الآن: شرح وتدريب وتقييم ومراجعة وتفاعل.
+            </p>
+            <span className="mt-4 inline-block btn-primary">تصفح المقررات</span>
+          </Link>
+          <Link href="/grade/third" className="card-hover border-t-4 border-t-gold-400">
+            <span className="badge-gold">🚧 تحت الإنشاء</span>
+            <h3 className="mt-3 text-2xl font-black text-brand-900">الصف الثالث الثانوي</h3>
+            <p className="mt-1 text-sm leading-7 text-muted">
+              مقررات الصف الثالث الثانوي ستُضاف قريبًا بعد اكتمال محتواها — اضغط لمعرفة حالة الإنشاء.
+            </p>
+            <span className="mt-4 inline-block btn-outline">تحت الإنشاء</span>
+          </Link>
+        </div>
+      </section>
+
       <BooksNotice />
 
       {/* ===== رحلة الطالب ===== */}
