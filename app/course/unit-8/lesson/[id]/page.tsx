@@ -216,6 +216,7 @@ export default function LessonPage() {
         ) : (
           <LockCard title="المراجعة النهائية للدرس" price={revisionFree ? 0 : 100} href={`/pricing?scope=revision&lesson=${lesson.id}`} />
         )}
+        <Link href={`/review/lesson/${lesson.id}`} className="btn-primary mt-4">افتح صفحة المراجعة النهائية كاملة ←</Link>
       </section>
 
       {/* ===== تفاعل — الدرس التالي ===== */}

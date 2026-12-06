@@ -37,6 +37,12 @@ export default function CoursesPage() {
                   <Link href="/review" className="rounded-full border-2 border-gold-400 bg-white px-3 py-1.5 text-xs font-bold text-brand-800 hover:bg-gold-50">
                     المراجعات — REVIEW 1 وREVIEW 2 والنهائية
                   </Link>
+                  <span className="w-full pt-2 text-xs font-black text-slate-500">المراجعة النهائية الكاملة — لكل وحدة (ملخص + كلمات + قواعد + اختبار بدرجة فورية):</span>
+                  {[...UNITS, ...UNITS_TERM2].map((u, i) => (
+                    <Link key={u.id} href={`/review/unit/${u.id}`} className="rounded-full border-2 border-gold-400 bg-white px-3 py-1.5 text-xs font-bold text-brand-800 hover:bg-gold-50">
+                      المراجعة النهائية — الوحدة {i + 1}
+                    </Link>
+                  ))}
                 </div>
               </div>
             ) : (

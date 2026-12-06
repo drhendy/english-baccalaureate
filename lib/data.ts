@@ -4196,3 +4196,32 @@ export const UNITS6_10_NOTES: string[] = [
 // الوحدات العشر كلها (بعد إعلان الوحدات 6–10 أعلاه).
 export const UNITS_TERM2: Unit[] = [UNIT_6, UNIT_7, UNIT_8, UNIT_9, UNIT_10];
 export const ALL_UNITS: Unit[] = [UNIT_1, UNIT_2, UNIT_3, UNIT_4, UNIT_5, UNIT_6, UNIT_7, UNIT_8, UNIT_9, UNIT_10];
+
+// ---------- مساعدات لصفحات المراجعة النهائية ----------
+// اختبار كل وحدة (10 أسئلة لكل وحدة — من كتاب التقييمات وكتاب المقرر).
+export const UNIT_TESTS_BY_UNIT: Record<string, MCQ[]> = {
+  "unit-1": UNIT_TEST,
+  "unit-2": UNIT_TEST_2,
+  "unit-3": UNIT_TEST_3,
+  "unit-4": UNIT_TEST_4,
+  "unit-5": UNIT_TEST_5,
+  "unit-6": UNIT_TEST_6,
+  "unit-7": UNIT_TEST_7,
+  "unit-8": UNIT_TEST_8,
+  "unit-9": UNIT_TEST_9,
+  "unit-10": UNIT_TEST_10,
+};
+
+// ابحث عن درس في كل الوحدات العشر — يرجع الدرس ووحدته، أو null.
+export function findLesson(lessonId: string): { lesson: Lesson; unit: Unit } | null {
+  for (const unit of ALL_UNITS) {
+    const lesson = unit.lessons.find((l) => l.id === lessonId);
+    if (lesson) return { lesson, unit };
+  }
+  return null;
+}
+
+// ابحث عن وحدة برقمها — مثل "unit-1".
+export function findUnit(unitId: string): Unit | undefined {
+  return ALL_UNITS.find((u) => u.id === unitId);
+}

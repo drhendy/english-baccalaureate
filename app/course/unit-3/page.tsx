@@ -4,6 +4,8 @@ import Link from "next/link";
 import { UNIT_3, WEEKLY_MODELS_3, HOME_ASSESSMENTS_3, STORY_CHAPTERS_2_10, BOOKS_PENDING } from "../../../lib/data";
 import { listLessons, type CustomLesson } from "../../../lib/store";
 import { BooksNotice, UnitReviewSummary, useUser } from "../../../components/ui";
+import { MOASSER_UNIT_ITEMS } from "../../../lib/moasser-data";
+import { MoasserPracticeItemView } from "../../../components/ui";
 
 const CHAPTER = STORY_CHAPTERS_2_10[1];
 
@@ -103,10 +105,23 @@ export default function Unit3Page() {
         <Link href="/story" className="mt-3 inline-block btn-primary px-4 py-2 text-sm">قسم القصة المستقل — الفصول العشرة كاملة</Link>
       </section>
 
+      {/* ===== إضافة من كتاب المعاصر — تدريبات Pre-Assessment لهذه الوحدة ===== */}
+      <section className="card border-2 border-gold-400">
+        <h2 className="text-xl font-black">تدريبات المعاصر (Pre-Assessment) — الوحدة 3</h2>
+        <p className="mt-1 text-sm leading-7 text-slate-700">
+          من ملحق Pre-Assessment في كتاب المعاصر: أسئلة إجابة إنشائية مبنية على النص وصح/خطأ مع تبرير — بلا إجابات مطبوعة في الكتاب، فتُحل مع المعلم.
+        </p>
+        <ol className="mt-3 space-y-3">
+          {MOASSER_UNIT_ITEMS[3].map((item, i) => <MoasserPracticeItemView key={`${item.source}-${i}`} item={item} index={i} />)}
+        </ol>
+        <Link href="/pre-assessment#by-unit" className="mt-3 inline-block btn-primary px-4 py-2 text-sm">كل تدريبات الملحق حسب الوحدة</Link>
+      </section>
+
       <section className="card bg-brand-50">
         <h3 className="font-black text-brand-900">الأسعار</h3>
         <p className="mt-1 text-sm leading-7">الوحدة كاملة: 500 جنيه (المراجعة النهائية مجانية معها) • الحصة: 150 جنيه • الترم كامل: 2000 جنيه • المراجعة النهائية مع الحصة الواحدة: 100 جنيه.</p>
         <Link href="/pricing" className="mt-3 inline-block btn-primary px-4 py-2 text-sm">الاشتراك والدفع</Link>
+        <Link href="/review/unit/unit-3" className="mt-3 inline-block btn-gold px-4 py-2 text-sm">المراجعة النهائية للوحدة ←</Link>
       </section>
 
       <p className="text-xs text-slate-500">{BOOKS_PENDING}</p>
