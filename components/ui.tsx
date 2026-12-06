@@ -64,12 +64,8 @@ export function Header() {
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-        <Link href="/" className="flex items-center gap-2.5">
-          <img src="/icon.svg" alt="شعار بكالوريا برو" className="h-11 w-11 rounded-xl" />
-          <span className="leading-tight">
-            <span className="block text-lg font-black text-brand-900">بكالوريا برو</span>
-            <span className="block text-xs font-bold text-muted">منصة الإنجليزي لثانية ثانوي • شرح • تدريب • تقييم • مراجعة • تفاعل</span>
-          </span>
+        <Link href="/" className="flex items-center gap-2.5" aria-label="بكالوريا برو — الرئيسية">
+          <img src="/icon.svg" alt="شعار بكالوريا برو" className="h-12 w-12 rounded-xl sm:h-14 sm:w-14" />
         </Link>
         <nav className="hidden items-center gap-5 text-sm font-bold text-slate-700 lg:flex">
           <Link href="/grade/second" className="hover:text-brand-600">الصف الثاني الثانوي</Link>

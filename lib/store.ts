@@ -403,21 +403,17 @@ export function currentUser(): User | null {
   return db.users.find((u) => u.email === db.sessionEmail) ?? null;
 }
 
-export type SignUpResult = { ok: boolean; error?: string; needsActivation?: boolean; demoActivationUrl?: string };
+export type SignUpResult = { ok: boolean; error?: string };
 
-// إنشاء حساب بدور يختاره المستخدم من صفحة التسجيل: «طالب» أو «معلم».
-// - الطالب (والإدارة ببريدها): إنشاء فوري وجلسة فورية — بلا تأكيد بريد، كما كان.
-// - المعلم المسجَّل بنفسه: يُنشأ بحالة «بانتظار التفعيل» ولا تُفتح له جلسة
-//   محلية قبل التفعيل؛ مع Supabase يُنشأ الحساب في Auth (هو من يرسل بريد
-//   التأكيد عندما يكون «Confirm email» مفعّلًا، ورابطه يعود إلى /activate)،
-//   وبلا Supabase يُولَّد رمز تفعيل محلي ويُعاد رابطه التجريبي.
-// بريد الإدارة (drhendy1@gmail.com) يبقى دور «إدارة» مهما كان الدور المختار.
+// إنشاء حساب طالب فقط — من صفحة التسجيل العامة.
+// حساب المعلم لا يُنشأ من هنا إطلاقًا؛ تنشئه إدارة المنصة فقط من /admin
+// (createTeacherAccount) وتصله بيانات الدخول على بريده.
+// بريد الإدارة (drhendy1@gmail.com) يبقى دور «إدارة» تلقائيًا.
 export async function signUp(
   name: string,
   email: string,
   phone: string,
   pass: string,
-  requestedRole: "student" | "teacher" = "student",
 ): Promise<SignUpResult> {
   const db = loadDB();
   const clean = email.trim().toLowerCase();
@@ -425,15 +421,14 @@ export async function signUp(
   if (!clean.includes("@")) return { ok: false, error: "اكتب بريدًا صحيحًا." };
   if (db.users.some((u) => u.email === clean)) return { ok: false, error: "هذا البريد مسجل بالفعل — سجّل الدخول." };
   if (pass.length < 6) return { ok: false, error: "كلمة المرور 6 أحرف على الأقل." };
-  const role: Role = clean === ADMIN_EMAIL ? "admin" : requestedRole;
+  const role: Role = clean === ADMIN_EMAIL ? "admin" : "student";
   const user: User & { passHash: string } = {
     id: `u-${Date.now().toString(36)}`,
     name: name.trim(),
     email: clean,
     phone: phone.trim(),
     role,
-    // الطالب والإدارة مفعّلان فورًا؛ المعلم المسجَّل بنفسه بانتظار التفعيل من بريده.
-    activated: role === "teacher" ? false : true,
+    activated: true,
     createdAt: new Date().toISOString(),
     passHash: await hashPass(pass),
   };
@@ -441,41 +436,6 @@ export async function signUp(
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const emailRedirectTo = origin ? `${origin}/activate` : undefined;
 
-  // ---- معلم مسجَّل بنفسه: بلا جلسة قبل التفعيل ----
-  if (role === "teacher") {
-    let demoActivationUrl: string | undefined;
-    if (client) {
-      try {
-        const { data, error } = await client.auth.signUp({
-          email: clean,
-          password: pass,
-          options: { emailRedirectTo },
-        });
-        if (error) {
-          if (/already registered|already exists|user already/i.test(error.message)) {
-            return { ok: false, error: "هذا البريد مسجل بالفعل — سجّل الدخول." };
-          }
-          console.warn("تعذّر إنشاء حساب المعلم في Supabase Auth، سيُنشأ محليًا فقط:", error.message);
-        } else if (data.user) {
-          user.id = data.user.id;
-          // مع إيقاف «Confirm email» تكون الجلسة موجودة فورًا فيُحفظ الملف؛
-          // وإن كان التأكيد مفعّلًا يفشل الحفظ بهدوء ويُرحَّل عند أول دخول.
-          if (data.session) await upsertProfile(user, data.user.id);
-        }
-      } catch (e) {
-        console.warn("تعذّر إنشاء حساب المعلم في Supabase Auth، سيُنشأ محليًا فقط:", e instanceof Error ? e.message : e);
-      }
-    } else {
-      // بلا Supabase (الوضع التجريبي): رمز تفعيل محلي لمرة واحدة —
-      // صفحة /activate تتحقق منه، ويُعرض رابطه للمعلم كـ«وضع تجريبي: رابط التفعيل».
-      const token = `act-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-      db.activationTokens = [...(db.activationTokens ?? []), { token, email: clean, createdAt: new Date().toISOString() }];
-      demoActivationUrl = origin ? `${origin}/activate?token=${token}` : `/activate?token=${token}`;
-    }
-    db.users.push(user);
-    saveDB(db);
-    return { ok: true, needsActivation: true, demoActivationUrl };
-  }
 
   // ---- طالب أو إدارة: كما كان — إنشاء فوري وجلسة فورية (بلا تأكيد بريد) ----
   if (client) {

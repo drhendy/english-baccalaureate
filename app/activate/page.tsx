@@ -34,7 +34,7 @@ function ActivateInner() {
       if (!cancelled) {
         setState({
           status: "error",
-          message: "لا يوجد رمز تفعيل في الرابط — افتح رابط التفعيل من بريدك، أو أعد إنشاء حساب المعلم من صفحة إنشاء الحساب.",
+          message: "لا يوجد رمز تفعيل في الرابط — افتح رابط التفعيل من بريدك، أو اطلب من إدارة المنصة إعادة إنشاء حساب المعلم من لوحة الإدارة.",
         });
       }
     })();
@@ -74,8 +74,8 @@ function ActivateInner() {
       <h1 className="text-3xl font-black text-brand-900">تعذّر التفعيل</h1>
       <p className="leading-8 text-slate-700">{state.message}</p>
       <div className="flex flex-wrap justify-center gap-3">
-        <Link href="/signup" className="btn-primary px-5 py-3">إنشاء حساب معلم</Link>
-        <Link href="/login" className="btn-outline px-5 py-3">صفحة الدخول</Link>
+        <Link href="/login" className="btn-primary px-5 py-3">صفحة الدخول</Link>
+        <Link href="/" className="btn-outline px-5 py-3">الصفحة الرئيسية</Link>
       </div>
     </div>
   );

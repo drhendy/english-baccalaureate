@@ -51,13 +51,11 @@ export default function TeacherPage() {
         <h1 className="text-3xl font-black text-brand-900">لوحة المعلم</h1>
         <p className="leading-8 text-slate-700">
           هذه الصفحة للمعلم (دكتور واحد) وللإدارة — حسابك الحالي دوره «طالب».
-          المعلم ينشئ حسابه بنفسه من صفحة إنشاء الحساب (/signup) ويختار دور «معلم»،
-          ثم يفعّله من رابط التفعيل المرسل إلى بريده قبل أول دخول — أو تنشئه له
-          الإدارة مفعّلًا مباشرة من لوحة الإدارة (/admin).
+          حساب المعلم تنشئه إدارة المنصة فقط من لوحة الإدارة (/admin) وتصله بيانات الدخول على بريده —
+          المعلم لا يستطيع إنشاء حسابه بنفسه.
         </p>
         <div className="flex flex-wrap gap-3">
-          <Link href="/signup" className="btn-primary">إنشاء حساب معلم</Link>
-          <Link href="/login" className="btn-outline">تسجيل الدخول</Link>
+          <Link href="/login" className="btn-primary">تسجيل الدخول كمعلم</Link>
         </div>
       </div>
     );
