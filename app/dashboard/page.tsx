@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { ProgressBar, SectionHead, StatCard, useUser } from "../../components/ui";
+import { ProgressBar, PackagesStrip, SectionHead, StatCard, useUser } from "../../components/ui";
 import { UNIT_1 } from "../../lib/data";
 import { completedLessons, enrollmentsFor, resultsFor, listCodes } from "../../lib/store";
 import { levelReport } from "../../lib/logic";
@@ -39,6 +39,13 @@ export default function DashboardPage() {
         <h1 className="mt-2 text-3xl font-black text-brand-900 md:text-4xl">أهلًا {user.name} 👋</h1>
         <p className="font-bold text-muted">{user.email} • {user.role === "student" ? "طالب" : user.role === "teacher" ? "معلم" : "إدارة"} • تليفون: {user.phone}</p>
       </div>
+
+      {enrolls.length === 0 && (
+        <div>
+          <p className="mb-3 text-base font-black text-brand-900">لسه مشتركتش في أي باقة — اختر باقتك وابدأ التعلم.</p>
+          <PackagesStrip />
+        </div>
+      )}
 
       <section className="grid gap-4 md:grid-cols-3">
         <div className="stat-card text-right">

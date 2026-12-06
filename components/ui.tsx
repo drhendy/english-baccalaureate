@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { currentUser, signOut, listReviews, teacherReviewItems, type Review, type User } from "../lib/store";
 import { supabaseConfigured } from "../lib/supabase";
 import { ALL_UNITS, type MCQ } from "../lib/data";
-import { scoreQuiz } from "../lib/logic";
+import { scoreQuiz, PRICES } from "../lib/logic";
 import { saveResult } from "../lib/store";
 
 export function useUser(): User | null {
@@ -327,6 +327,65 @@ export function LockCard({ title, price, href }: { title: string; price: number;
       </Link>
       <p className="mt-2 text-xs font-bold text-muted">بعد الدفع تحصل على كود دخول مربوط بتليفونك واللاب فقط.</p>
     </div>
+  );
+}
+
+// ===== شريط الباقات — يظهر للطالب الذي لا يملك وصولًا =====
+// يُستخدم في صفحات الدروس (بعد رأس الدرس) وفي لوحة الطالب بلا اشتراكات.
+// الأسعار من PRICES في lib/logic.ts — لا تُكتب أرقامًا هنا.
+// lessonId: رابط الحصة يمرّر الدرس (/pricing?scope=lesson&lesson=ID).
+// unitId: يُستخدم لعرض رقم الوحدة في بطاقة الوحدة فقط — صفحة /pricing
+// نفسها تتعامل مع نطاق الوحدة الأولى (unit-1) حتى الآن.
+export function PackagesStrip({ lessonId, unitId }: { lessonId?: string; unitId?: string }) {
+  const unitNum = unitId ? unitId.replace("unit-", "") : "";
+  const unitName = unitNum ? `الوحدة ${unitNum}` : "الوحدة";
+  const plans = [
+    {
+      id: "lesson",
+      name: "الحصة",
+      price: PRICES.lesson,
+      desc: "حصة واحدة كاملة — الفيديو وبنك الأسئلة والمراجعة",
+      href: lessonId ? `/pricing?scope=lesson&lesson=${lessonId}` : "/pricing?scope=lesson",
+      featured: false,
+    },
+    {
+      id: "unit",
+      name: unitName,
+      price: PRICES.unit,
+      desc: "كل دروس الوحدة + المراجعة النهائية مجانية",
+      href: "/pricing?scope=unit",
+      featured: false,
+    },
+    {
+      id: "term",
+      name: "الترم كامل",
+      price: PRICES.term,
+      desc: "كل الوحدات + كل المراجعات مجانية — وفّر 500 جنيه",
+      href: "/pricing?scope=term",
+      featured: true,
+    },
+  ];
+  return (
+    <section className="rounded-3xl border-2 border-gold-400 bg-amber-50/60 p-5 shadow-lift md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-black text-brand-900">💳 باقي الدرس مدفوع — اختر باقتك</h2>
+        <span className="badge-free">المعاينة المجانية: 5 دقائق + اختبار واحد مجانًا</span>
+      </div>
+      <p className="mt-2 text-sm font-bold leading-7 text-slate-700">
+        المعاينة المجانية (5 دقائق واختبار واحد) متاحة لك — ولاستكمال الدرس كاملًا (الفيديو وبنك الأسئلة والمراجعة النهائية) اختر باقة تناسبك. بعد الدفع تحصل على كود دخول مربوط بتليفونك واللاب فقط.
+      </p>
+      <div className="mt-5 grid gap-4 md:grid-cols-3">
+        {plans.map((p) => (
+          <Link key={p.id} href={p.href} className={p.featured ? "plan-featured" : "plan-card"}>
+            {p.featured && <span className="badge-gold absolute -top-3 right-1/2 translate-x-1/2">🏆 أفضل قيمة</span>}
+            <span className="text-lg font-black text-brand-900">{p.name}</span>
+            <span className="plan-price block">{p.price} جنيه</span>
+            <span className="mt-1 block text-sm font-bold text-muted">{p.desc}</span>
+            <span className="mt-3 inline-block rounded-xl bg-brand-600 px-4 py-2 text-sm font-bold text-white">اشترك الآن ←</span>
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }
 

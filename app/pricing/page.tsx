@@ -89,6 +89,12 @@ function PricingInner() {
 
   return (
     <div className="space-y-10">
+      {params.get("welcome") === "1" && (
+        <div className="rounded-2xl border-2 border-green-300 bg-green-50 p-5 text-center shadow-card">
+          <p className="text-xl font-black text-green-800">🎉 حسابك اتعمل بنجاح — اختار باقتك</p>
+          <p className="mt-1 text-sm font-bold leading-7 text-slate-600">أهلًا بيك في بكالوريا برو! اختر باقة وادفع لتحصل على كود دخولك، وابدأ التعلم فورًا.</p>
+        </div>
+      )}
       <SectionHead
         eyebrow="اشترك وابدأ"
         title="الأسعار والدفع الإلكتروني"

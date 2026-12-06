@@ -3,7 +3,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { UNIT_8 } from "../../../../../lib/data";
-import { BooksNotice, FlashCard, LessonPlayer, LessonReviewStrip, LockCard, ProgressBar, Quiz, SectionHead, useUser } from "../../../../../components/ui";
+import { BooksNotice, FlashCard, LessonPlayer, LessonReviewStrip, LockCard, PackagesStrip, ProgressBar, Quiz, SectionHead, useUser } from "../../../../../components/ui";
 import { hasAccess, markLessonDone, ownsUnitOrTerm, completedLessons, teacherVideoFor } from "../../../../../lib/store";
 
 const SECTIONS = [
@@ -58,6 +58,9 @@ export default function LessonPage() {
           </div>
         )}
       </div>
+
+      {/* ===== الباقات — تظهر لمن لا يملك وصولًا للدرس ===== */}
+      {!access && <PackagesStrip lessonId={lesson.id} unitId={lesson.unitId} />}
 
       {/* ===== روابط الأقسام ===== */}
       <nav className="flex flex-wrap gap-2" aria-label="أقسام الدرس">

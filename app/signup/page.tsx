@@ -19,7 +19,7 @@ export default function SignupPage() {
     const res = await signUp(name, email, phone, pass);
     setBusy(false);
     if (!res.ok) { setError(res.error ?? "تعذّر إنشاء الحساب."); return; }
-    router.push("/dashboard");
+    router.push("/pricing?welcome=1");
     router.refresh();
   };
 
