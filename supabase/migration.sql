@@ -321,3 +321,23 @@ create policy "lesson-videos teacher admin write" on storage.objects
     bucket_id = 'lesson-videos'
     and exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin'))
   );
+
+-- ===================== إخفاء الإدارة للدروس والوحدات (7 ديسمبر 2026) =====================
+-- قائمة عناصر أخفاها مدير النظام عن الطلاب (بلا حذف محتوى الكتب من الكود):
+-- kind = 'lesson' | 'unit'، وitem_id هو معرّف الدرس (lesson-N) أو الوحدة (unit-N).
+-- تُقرأ للجميع (ليحجبها المتصفح عن الطلاب)، والكتابة للمعلم والإدارة فقط.
+create table if not exists public.hidden_items (
+  kind text not null,
+  item_id text not null,
+  hidden_by text,
+  created_at timestamptz not null default now(),
+  primary key (kind, item_id)
+);
+alter table public.hidden_items enable row level security;
+drop policy if exists "Hidden items public read" on public.hidden_items;
+create policy "Hidden items public read" on public.hidden_items for select using (true);
+drop policy if exists "Hidden items teacher admin write" on public.hidden_items;
+create policy "Hidden items teacher admin write" on public.hidden_items
+  for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('teacher','admin')));

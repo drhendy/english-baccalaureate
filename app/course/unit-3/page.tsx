@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { UNIT_3, WEEKLY_MODELS_3, HOME_ASSESSMENTS_3, STORY_CHAPTERS_2_10, BOOKS_PENDING } from "../../../lib/data";
 import { listLessons, type CustomLesson } from "../../../lib/store";
-import { BooksNotice, UnitReviewSummary, useUser } from "../../../components/ui";
+import { BooksNotice, UnitReviewSummary, useHidden, useUser } from "../../../components/ui";
 import { MOASSER_UNIT_ITEMS } from "../../../lib/moasser-data";
 import { MoasserPracticeItemView } from "../../../components/ui";
 
@@ -11,16 +11,19 @@ const CHAPTER = STORY_CHAPTERS_2_10[1];
 
 function TeacherLessons() {
   const [lessons, setLessons] = useState<CustomLesson[]>([]);
+  const { lessons: hiddenLessons } = useHidden();
+  const tlUser = useUser();
   useEffect(() => { setLessons(listLessons("unit-3")); }, []);
   if (lessons.length === 0) return null;
   return (
     <section>
       <h2 className="text-xl font-black">دروس أضافها المعلم</h2>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
-        {lessons.map((l) => (
+        {lessons.filter((l) => tlUser?.role === "admin" || tlUser?.role === "teacher" || !hiddenLessons.includes(l.id)).map((l) => (
           <div key={l.id} className="card border-2 border-gold-400">
             <span className="badge-gold">أضافه المعلم</span>
             <p className="mt-2 font-black">{l.titleEn}</p>
+            {hiddenLessons.includes(l.id) && <span className="badge bg-amber-100 text-amber-800">مخفي عن الطلاب</span>}
             <p className="text-sm text-slate-600">{l.titleAr}</p>
             <p className="mt-1 text-sm leading-7 text-slate-700">{l.summary}</p>
             <p className="mt-1 text-sm text-slate-500">فيديو {l.videoMinutes}</p>
@@ -36,6 +39,19 @@ function TeacherLessons() {
 
 export default function Unit3Page() {
   const user = useUser();
+  const { lessons: hiddenLessons, units: hiddenUnits } = useHidden();
+  const isStaff = user?.role === "admin" || user?.role === "teacher";
+  const unitHidden = hiddenUnits.includes("unit-3");
+  const visibleLessons = UNIT_3.lessons.filter((l) => isStaff || !hiddenLessons.includes(l.id));
+  if (unitHidden && !isStaff) {
+    return (
+      <div className="card space-y-4 text-center">
+        <h1 className="text-2xl font-black text-brand-900">هذه الوحدة مخفية مؤقتًا</h1>
+        <p className="leading-8 text-slate-700">أخفت إدارة المنصة هذه الوحدة مؤقتًا — ستعود قريبًا. تابع باقي الوحدات من صفحة المقررات.</p>
+        <Link href="/courses" className="btn-primary inline-block">ارجع للمقررات</Link>
+      </div>
+    );
+  }
   return (
     <div className="space-y-8">
       <div>
@@ -52,10 +68,11 @@ export default function Unit3Page() {
       <section>
         <h2 className="text-xl font-black">الدروس الأربعة</h2>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
-          {UNIT_3.lessons.map((l, i) => (
+          {visibleLessons.map((l, i) => (
             <Link key={l.id} href={`/course/unit-3/lesson/${l.id}`} className="card-hover">
-              <p className="text-sm font-bold text-brand-600">الدرس {i + 1}</p>
+              <p className="text-sm font-bold text-brand-600">الدرس {UNIT_3.lessons.findIndex((x) => x.id === l.id) + 1}</p>
               <p className="font-black">{l.titleEn}</p>
+              {hiddenLessons.includes(l.id) && <span className="badge bg-amber-100 text-amber-800">مخفي عن الطلاب</span>}
               <p className="text-sm text-slate-600">{l.titleAr}</p>
               <p className="mt-1 text-sm text-slate-500">فيديو {l.videoMinutes} • ملخص صفحة • تدريبات • 5 دقائق مجانية + اختبار مجاني</p>
             </Link>

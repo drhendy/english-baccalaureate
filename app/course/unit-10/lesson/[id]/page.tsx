@@ -3,7 +3,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { UNIT_10 } from "../../../../../lib/data";
-import { BooksNotice, FlashCard, LessonPlayer, LessonReviewStrip, LockCard, PackagesStrip, ProgressBar, Quiz, SectionHead, useUser } from "../../../../../components/ui";
+import { BooksNotice, FlashCard, LessonPlayer, LessonReviewStrip, LockCard, PackagesStrip, ProgressBar, Quiz, SectionHead, useHidden, useUser } from "../../../../../components/ui";
 import { hasAccess, markLessonDone, ownsUnitOrTerm, completedLessons, teacherVideoFor } from "../../../../../lib/store";
 
 const SECTIONS = [
@@ -19,12 +19,23 @@ export default function LessonPage() {
   const id = String(params.id);
   const lesson = UNIT_10.lessons.find((l) => l.id === id);
   const user = useUser();
+  const { lessons: hiddenLessons } = useHidden();
   const done = user ? completedLessons(user.email).includes(id) : false;
 
   if (!lesson) {
     return <p className="font-bold">الدرس غير موجود. <Link href="/course/unit-10" className="text-brand-600">ارجع للوحدة</Link></p>;
   }
 
+  const isStaff = user?.role === "admin" || user?.role === "teacher";
+  if (hiddenLessons.includes(id) && !isStaff) {
+    return (
+      <div className="card space-y-4 text-center">
+        <h1 className="text-2xl font-black text-brand-900">هذا الدرس مخفي مؤقتًا</h1>
+        <p className="leading-8 text-slate-700">أخفت إدارة المنصة هذا الدرس مؤقتًا — ستعود قريبًا. تابع باقي دروس الوحدة من صفحة الوحدة.</p>
+        <Link href="/course/unit-10" className="btn-primary inline-block">ارجع للوحدة</Link>
+      </div>
+    );
+  }
   const access = user ? hasAccess(user.email, { kind: "lesson", lessonId: lesson.id, unitId: lesson.unitId }) : false;
   const revisionFree = user ? ownsUnitOrTerm(user.email, lesson.unitId) : false;
   const revisionAccess = user ? hasAccess(user.email, { kind: "revision", lessonId: lesson.id, unitId: lesson.unitId }) : false;
@@ -47,6 +58,7 @@ export default function LessonPage() {
           <span className="badge-brand">الدرس {lessonIndex + 1} من 4</span>
           <span className="badge-free">5 دقائق مجانية + اختبار واحد مجانًا</span>
           {done && <span className="badge bg-green-100 text-green-800">✅ أنهيت هذا الدرس</span>}
+          {hiddenLessons.includes(id) && <span className="badge bg-amber-100 text-amber-800">مخفي عن الطلاب — يظهر للإدارة والمعلم فقط</span>}
         </div>
         <h1 className="mt-2 text-3xl font-black text-brand-900 md:text-4xl">{lesson.titleEn}</h1>
         <p className="text-xl font-bold text-slate-700">{lesson.titleAr}</p>

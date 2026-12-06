@@ -2,7 +2,7 @@
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { findLesson } from "../../../../lib/data";
-import { BooksNotice, FlashCard, LockCard, Quiz, SectionHead, useUser } from "../../../../components/ui";
+import { BooksNotice, FlashCard, LockCard, Quiz, SectionHead, useHidden, useUser } from "../../../../components/ui";
 import { hasAccess, ownsUnitOrTerm } from "../../../../lib/store";
 
 // صفحة المراجعة النهائية الكاملة لدرس واحد — كل محتواها من بيانات الدرس نفسه
@@ -14,11 +14,21 @@ export default function LessonFinalReviewPage() {
   const id = String(params.id);
   const found = findLesson(id);
   const user = useUser();
+  const { lessons: hiddenLessons } = useHidden();
 
   if (!found) {
     return (
       <div className="space-y-4 text-center">
         <p className="text-2xl font-black text-brand-900">الدرس غير موجود.</p>
+        <Link href="/courses" className="btn-primary">ارجع للمقررات</Link>
+      </div>
+    );
+  }
+
+  if (hiddenLessons.includes(id) && user?.role !== "admin" && user?.role !== "teacher") {
+    return (
+      <div className="space-y-4 text-center">
+        <p className="text-2xl font-black text-brand-900">هذا الدرس مخفي مؤقتًا.</p>
         <Link href="/courses" className="btn-primary">ارجع للمقررات</Link>
       </div>
     );

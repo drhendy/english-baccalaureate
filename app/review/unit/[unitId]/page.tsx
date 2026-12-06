@@ -2,7 +2,7 @@
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { findUnit, UNIT_TESTS_BY_UNIT } from "../../../../lib/data";
-import { BooksNotice, FlashCard, LockCard, Quiz, SectionHead, useUser } from "../../../../components/ui";
+import { BooksNotice, FlashCard, LockCard, Quiz, SectionHead, useHidden, useUser } from "../../../../components/ui";
 import { hasAccess, ownsUnitOrTerm } from "../../../../lib/store";
 
 // صفحة المراجعة النهائية الكاملة لوحدة واحدة — كل محتواها من بيانات الوحدة نفسها
@@ -15,11 +15,21 @@ export default function UnitFinalReviewPage() {
   const unitId = String(params.unitId);
   const unit = findUnit(unitId);
   const user = useUser();
+  const { units: hiddenUnits } = useHidden();
 
   if (!unit) {
     return (
       <div className="space-y-4 text-center">
         <p className="text-2xl font-black text-brand-900">الوحدة غير موجودة.</p>
+        <Link href="/courses" className="btn-primary">ارجع للمقررات</Link>
+      </div>
+    );
+  }
+
+  if (hiddenUnits.includes(unitId) && user?.role !== "admin" && user?.role !== "teacher") {
+    return (
+      <div className="space-y-4 text-center">
+        <p className="text-2xl font-black text-brand-900">هذه الوحدة مخفية مؤقتًا.</p>
         <Link href="/courses" className="btn-primary">ارجع للمقررات</Link>
       </div>
     );

@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
-import { SectionHead, StatCard, useUser } from "../../components/ui";
-import { listUsers, listPayments, listEnrollments, listCodes, stats, setRole, createTeacherAccount, type Role } from "../../lib/store";
+import { SectionHead, StatCard, reviewBadgeClass, reviewStatusLabel, useUser } from "../../components/ui";
+import { ALL_UNITS } from "../../lib/data";
+import { listUsers, listPayments, listEnrollments, listCodes, stats, setRole, createTeacherAccount, addLesson, editLesson, deleteLesson, listLessons, isLessonHidden, isUnitHidden, setLessonHidden, setUnitHidden, teacherReviewItems, listReviews, setReview, activateCode, type Role, type CustomLesson } from "../../lib/store";
 
 export default function AdminPage() {
   const user = useUser();
@@ -13,6 +14,19 @@ export default function AdminPage() {
   const [tMsg, setTMsg] = useState("");
   const [createdTeacher, setCreatedTeacher] = useState<{ name: string; email: string; pass: string } | null>(null);
   const [copyMsg, setCopyMsg] = useState("");
+  // إدارة المقررات — نموذج إضافة درس + تعديل درس مضاف.
+  const [newLesson, setNewLesson] = useState({ unitId: "unit-1", titleEn: "", titleAr: "", summary: "", videoUrl: "", videoMinutes: "5–10 دقائق" });
+  const [lessonMsg, setLessonMsg] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({ titleEn: "", titleAr: "", summary: "", videoUrl: "", videoMinutes: "" });
+  // مراجعة المحتوى — ملاحظة لكل عنصر + فلترة.
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [reviewFilter, setReviewFilter] = useState("");
+  const [reviewUnit, setReviewUnit] = useState("all");
+  // تأكيد الأكواد.
+  const [codeInput, setCodeInput] = useState("");
+  const [codeEmail, setCodeEmail] = useState("");
+  const [codeMsg, setCodeMsg] = useState("");
 
   // توليد كلمة مرور عشوائية قوية (12 حرفًا) لحساب المعلم الجديد.
   const genTeacherPass = () => {
@@ -59,6 +73,10 @@ export default function AdminPage() {
   const payments = listPayments();
   const enrolls = listEnrollments();
   const codes = listCodes();
+  const customLessons = listLessons();
+  const reviews = listReviews();
+  const reviewItems = teacherReviewItems();
+  const statusOf = (id: string) => reviews.find((r) => r.itemId === id);
 
   const promote = (email: string, role: Role) => { setRole(email, role); setRefresh((r) => r + 1); };
 
@@ -67,7 +85,7 @@ export default function AdminPage() {
       <div>
         <span className="badge bg-brand-900 text-white">لوحة الإدارة</span>
         <h1 className="mt-2 text-3xl font-black text-brand-900 md:text-4xl">لوحة الإدارة</h1>
-        <p className="font-bold text-muted">الاشتراكات ودورة المصادر والمناهج والإحصائيات والتقارير — وإدارة المحتوى والنتائج.</p>
+        <p className="font-bold text-muted">الاشتراكات ودورة المصادر والمناهج والإحصائيات والتقارير — وإدارة المقررات والمراجعة والأكواد بكل الصلاحيات.</p>
       </div>
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -164,6 +182,198 @@ export default function AdminPage() {
             </li>
           ))}
           {users.length === 0 && <li className="font-bold text-muted">لا يوجد مستخدمون بعد.</li>}
+        </ul>
+      </section>
+
+      {/* ===== إدارة المقررات — إضافة/تعديل/حذف/إخفاء ===== */}
+      <section className="card">
+        <SectionHead eyebrow="المقررات" title="إدارة المقررات" sub="الدرس المضاف يُحذف نهائيًا بزر «حذف» — أما دروس الكتب المدمجة ووحداتها فلا تُحذف، بل تُخفى عن الطلاب فقط بزر «إخفاء» وتُستعاد بزر «إظهار» (المحتوى يبقى في الكود)." />
+        <div className="rounded-2xl border-2 border-brand-600 bg-brand-50/50 p-4">
+          <h3 className="text-lg font-black text-brand-900">إضافة درس جديد لأي وحدة</h3>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!newLesson.titleEn.trim()) { setLessonMsg("اكتب عنوان الدرس بالإنجليزية أولًا."); return; }
+              addLesson({ unitId: newLesson.unitId, titleEn: newLesson.titleEn.trim(), titleAr: newLesson.titleAr.trim(), summary: newLesson.summary.trim(), videoUrl: newLesson.videoUrl.trim(), videoMinutes: newLesson.videoMinutes.trim() || "5–10 دقائق", createdBy: user.email });
+              setLessonMsg(`تمت إضافة الدرس «${newLesson.titleEn.trim()}» إلى ${newLesson.unitId} — يظهر للطلاب بعلامة «أضافه المعلم».`);
+              setNewLesson({ unitId: "unit-1", titleEn: "", titleAr: "", summary: "", videoUrl: "", videoMinutes: "5–10 دقائق" });
+              setRefresh((r) => r + 1);
+            }}
+            className="mt-3 grid gap-3 md:grid-cols-2"
+          >
+            <select value={newLesson.unitId} onChange={(e) => setNewLesson({ ...newLesson, unitId: e.target.value })} className="input">
+              {ALL_UNITS.map((u, i) => <option key={u.id} value={u.id}>الوحدة {i + 1}: {u.titleEn}</option>)}
+            </select>
+            <input value={newLesson.titleEn} onChange={(e) => setNewLesson({ ...newLesson, titleEn: e.target.value })} placeholder="عنوان الدرس بالإنجليزية" dir="ltr" className="input" required />
+            <input value={newLesson.titleAr} onChange={(e) => setNewLesson({ ...newLesson, titleAr: e.target.value })} placeholder="عنوان الدرس بالعربية" className="input" />
+            <input value={newLesson.videoMinutes} onChange={(e) => setNewLesson({ ...newLesson, videoMinutes: e.target.value })} placeholder="مدة الفيديو (مثال: 5–10 دقائق)" className="input" />
+            <input value={newLesson.videoUrl} onChange={(e) => setNewLesson({ ...newLesson, videoUrl: e.target.value })} placeholder="رابط فيديو الشرح (اختياري)" dir="ltr" className="input" />
+            <textarea value={newLesson.summary} onChange={(e) => setNewLesson({ ...newLesson, summary: e.target.value })} placeholder="ملخص الدرس" className="input md:col-span-2" rows={2} />
+            <button className="btn-primary md:col-span-2">إضافة الدرس</button>
+          </form>
+          {lessonMsg && <p className="mt-3 text-sm font-black text-brand-800">{lessonMsg}</p>}
+        </div>
+
+        <div className="mt-5 space-y-4">
+          {ALL_UNITS.map((u, ui) => (
+            <div key={u.id} className="rounded-2xl border border-slate-200 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-lg font-black text-brand-900">الوحدة {ui + 1}: {u.titleEn} <span className="text-sm text-slate-500">{u.titleAr}</span></h3>
+                <button
+                  onClick={() => { setUnitHidden(u.id, !isUnitHidden(u.id), user.email); setRefresh((r) => r + 1); }}
+                  className={isUnitHidden(u.id) ? "btn-success px-3 py-1 text-sm" : "btn-warn px-3 py-1 text-sm"}
+                >
+                  {isUnitHidden(u.id) ? "👁️ إظهار الوحدة" : "🙈 إخفاء الوحدة"}
+                </button>
+              </div>
+              {isUnitHidden(u.id) && <p className="mt-1 text-sm font-black text-amber-700">هذه الوحدة مخفية عن الطلاب حاليًا — تظهر للإدارة والمعلم فقط.</p>}
+              <ul className="mt-3 space-y-2">
+                {u.lessons.map((l) => (
+                  <li key={l.id} className="row-item text-sm font-bold">
+                    <span>{l.titleEn} <span className="text-slate-500">— {l.titleAr}</span> {isLessonHidden(l.id) && <span className="badge bg-amber-100 text-amber-800">مخفي</span>}</span>
+                    <button
+                      onClick={() => { setLessonHidden(l.id, !isLessonHidden(l.id), user.email); setRefresh((r) => r + 1); }}
+                      className={isLessonHidden(l.id) ? "btn-success px-3 py-1 text-sm" : "btn-warn px-3 py-1 text-sm"}
+                    >
+                      {isLessonHidden(l.id) ? "👁️ إظهار" : "🙈 إخفاء"}
+                    </button>
+                  </li>
+                ))}
+                {customLessons.filter((l) => l.unitId === u.id).map((l: CustomLesson) => (
+                  <li key={l.id} className="row-item border-2 border-gold-400 bg-amber-50/50 text-sm font-bold">
+                    <span>⭐ {l.titleEn} <span className="text-slate-500">— {l.titleAr} (أضافه المعلم)</span> {isLessonHidden(l.id) && <span className="badge bg-amber-100 text-amber-800">مخفي</span>}</span>
+                    <span className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => { setEditingId(l.id); setEditDraft({ titleEn: l.titleEn, titleAr: l.titleAr, summary: l.summary, videoUrl: l.videoUrl, videoMinutes: l.videoMinutes }); }}
+                        className="btn-ghost px-3 py-1 text-sm"
+                      >✏️ تعديل</button>
+                      <button
+                        onClick={() => { setLessonHidden(l.id, !isLessonHidden(l.id), user.email); setRefresh((r) => r + 1); }}
+                        className={isLessonHidden(l.id) ? "btn-success px-3 py-1 text-sm" : "btn-warn px-3 py-1 text-sm"}
+                      >
+                        {isLessonHidden(l.id) ? "👁️ إظهار" : "🙈 إخفاء"}
+                      </button>
+                      <button
+                        onClick={() => { if (window.confirm(`حذف الدرس «${l.titleEn}» نهائيًا؟ لا يمكن التراجع.`)) { deleteLesson(l.id); setRefresh((r) => r + 1); } }}
+                        className="rounded-lg bg-red-100 px-3 py-1 text-sm font-black text-red-700 hover:bg-red-200"
+                      >🗑️ حذف</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {editingId && customLessons.some((l) => l.id === editingId && l.unitId === u.id) && (
+                <div className="mt-3 rounded-2xl border-2 border-brand-600 bg-white p-4">
+                  <h4 className="font-black text-brand-900">تعديل الدرس المضاف</h4>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    <input value={editDraft.titleEn} onChange={(e) => setEditDraft({ ...editDraft, titleEn: e.target.value })} placeholder="عنوان الدرس بالإنجليزية" dir="ltr" className="input" />
+                    <input value={editDraft.titleAr} onChange={(e) => setEditDraft({ ...editDraft, titleAr: e.target.value })} placeholder="عنوان الدرس بالعربية" className="input" />
+                    <input value={editDraft.videoMinutes} onChange={(e) => setEditDraft({ ...editDraft, videoMinutes: e.target.value })} placeholder="مدة الفيديو" className="input" />
+                    <input value={editDraft.videoUrl} onChange={(e) => setEditDraft({ ...editDraft, videoUrl: e.target.value })} placeholder="رابط فيديو الشرح" dir="ltr" className="input" />
+                    <textarea value={editDraft.summary} onChange={(e) => setEditDraft({ ...editDraft, summary: e.target.value })} placeholder="ملخص الدرس" className="input md:col-span-2" rows={2} />
+                  </div>
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      className="btn-primary"
+                      onClick={() => { if (editingId) { editLesson(editingId, { titleEn: editDraft.titleEn.trim(), titleAr: editDraft.titleAr.trim(), summary: editDraft.summary.trim(), videoUrl: editDraft.videoUrl.trim(), videoMinutes: editDraft.videoMinutes.trim() }); setEditingId(null); setLessonMsg("تم حفظ تعديل الدرس."); setRefresh((r) => r + 1); } }}
+                    >💾 حفظ التعديل</button>
+                    <button className="btn-ghost" onClick={() => setEditingId(null)}>إلغاء</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* ===== مراجعة المحتوى — نفس أدوات المعلم من الإدارة ===== */}
+      <section className="rounded-3xl border-2 border-gold-400 bg-amber-50/60 p-6 shadow-lift md:p-8">
+        <span className="badge-gold">🔍 مراجعة المحتوى</span>
+        <h2 className="mt-2 text-2xl font-black text-brand-900 md:text-3xl">مراجعة كل محتوى المقرر</h2>
+        <p className="mt-1 font-bold text-muted">نفس أدوات المعلم — لكل عنصر ثلاثة أزرار: اعتماد، أو طلب تعديلات، أو «✓ تمت المراجعة»، وملاحظة للمساعد (اختياري). تُسجَّل المراجعة باسم مدير النظام.</p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <select value={reviewUnit} onChange={(e) => setReviewUnit(e.target.value)} className="input w-auto">
+            <option value="all">كل الوحدات والقصة والمعاصر</option>
+            {ALL_UNITS.map((u, i) => <option key={u.id} value={u.id}>الوحدة {i + 1}: {u.titleEn}</option>)}
+          </select>
+          <input value={reviewFilter} onChange={(e) => setReviewFilter(e.target.value)} placeholder="ابحث في العناصر (مثال: بنك أسئلة، JRE، القصة)…" className="input flex-1" />
+        </div>
+        <div className="mt-5 space-y-3">
+          {reviewItems
+            .filter((item) => {
+              if (reviewUnit !== "all") {
+                const lessonId = item.id.startsWith("lesson-") ? item.id.split("-").slice(0, 2).join("-") : null;
+                const unitOf = lessonId ? ALL_UNITS.find((u) => u.lessons.some((l) => l.id === lessonId))?.id : null;
+                const unitTest = item.id.startsWith("unit-") ? item.id.replace("-test", "") : null;
+                const weeklyUnit = item.id.startsWith("weekly-unit-") ? item.id.replace("weekly-", "").split("-").slice(0, 2).join("-") : null;
+                if (unitOf !== reviewUnit && unitTest !== reviewUnit && weeklyUnit !== reviewUnit) return false;
+              }
+              if (reviewFilter.trim() && !item.title.includes(reviewFilter.trim())) return false;
+              return true;
+            })
+            .slice(0, 60)
+            .map((item) => {
+              const st = statusOf(item.id);
+              return (
+                <div key={item.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-lg font-black text-brand-900">{item.title}</p>
+                    <span className={`badge ${reviewBadgeClass(st?.status)}`}>{reviewStatusLabel(st?.status ?? "pending")}</span>
+                  </div>
+                  {st?.note && <p className="mt-1 text-sm font-bold text-muted">ملاحظة: {st.note} — بواسطة {st.by}</p>}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <input
+                      value={notes[item.id] ?? ""}
+                      onChange={(e) => setNotes((n) => ({ ...n, [item.id]: e.target.value }))}
+                      placeholder="ملاحظة للمساعد (اختياري)"
+                      className="input flex-1"
+                    />
+                    <button onClick={() => { setReview(item.id, item.title, "approved", notes[item.id] ?? "", user.email); setRefresh((r) => r + 1); }} className="btn-success">✓ اعتماد</button>
+                    <button onClick={() => { setReview(item.id, item.title, "changes", notes[item.id] ?? "", user.email); setRefresh((r) => r + 1); }} className="btn-warn">✏️ طلب تعديلات</button>
+                    <button onClick={() => { setReview(item.id, item.title, "reviewed", notes[item.id] ?? "", user.email); setRefresh((r) => r + 1); }} className="btn bg-violet-600 text-white hover:bg-violet-700">✓ تمت المراجعة</button>
+                  </div>
+                </div>
+              );
+            })}
+          <p className="text-sm font-bold text-muted">يعرض أول 60 عنصرًا مطابقًا — ضيّق البحث أو اختر وحدة لعرض باقي العناصر. إجمالي عناصر المراجعة: {reviewItems.length}.</p>
+        </div>
+      </section>
+
+      {/* ===== تأكيد الأكواد ===== */}
+      <section className="card">
+        <SectionHead eyebrow="الأكواد" title="تأكيد أكواد الدخول" sub="أكّد كودًا لطالب ببريده (يربطه بجهازه الحالي)، وتابع حالة كل الأكواد والاشتراكات المرتبطة بها." />
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const res = activateCode(codeInput, codeEmail.trim().toLowerCase());
+            setCodeMsg(res.ok ? `تم تأكيد الكود «${codeInput.trim().toUpperCase()}» للطالب ${codeEmail.trim().toLowerCase()} — رُبط بجهازه الحالي.` : (res.error ?? "تعذّر تأكيد الكود."));
+            if (res.ok) { setCodeInput(""); setRefresh((r) => r + 1); }
+          }}
+          className="flex flex-wrap gap-3"
+        >
+          <input value={codeInput} onChange={(e) => setCodeInput(e.target.value)} placeholder="الكود (مثال: BK-XXXXXX)" dir="ltr" className="input flex-1" required />
+          <input value={codeEmail} onChange={(e) => setCodeEmail(e.target.value)} placeholder="بريد الطالب صاحب الكود" type="email" dir="ltr" className="input flex-1" required />
+          <button className="btn-primary">✅ تأكيد الكود</button>
+        </form>
+        {codeMsg && <p className="mt-3 text-sm font-black text-brand-800">{codeMsg}</p>}
+        <h3 className="mt-5 text-lg font-black text-brand-900">كل الأكواد ({codes.length})</h3>
+        <ul className="mt-2 space-y-2 text-sm font-bold">
+          {codes.map((c) => (
+            <li key={c.code} className="row-item">
+              <span dir="ltr" className="font-black text-brand-800">{c.code}</span>
+              <span>{c.ownerEmail} — {c.scope} — {c.deviceId ? `مفعّلة ومربوطة بجهاز (${c.deviceType})` : "صادرة — لم تُفعَّل بعد"}</span>
+            </li>
+          ))}
+          {codes.length === 0 && <li className="font-bold text-muted">لا توجد أكواد بعد.</li>}
+        </ul>
+        <h3 className="mt-5 text-lg font-black text-brand-900">الاشتراكات المرتبطة ({enrolls.length})</h3>
+        <ul className="mt-2 space-y-2 text-sm font-bold">
+          {enrolls.map((e) => (
+            <li key={e.id} className="row-item">
+              <span>{e.userEmail} — {e.scope}{e.unitId ? ` — ${e.unitId}` : ""}{e.lessonId ? ` — ${e.lessonId}` : ""} — {e.price} جنيه</span>
+              <span dir="ltr" className="font-black text-brand-800">{e.code}</span>
+            </li>
+          ))}
+          {enrolls.length === 0 && <li className="font-bold text-muted">لا توجد اشتراكات بعد.</li>}
         </ul>
       </section>
 

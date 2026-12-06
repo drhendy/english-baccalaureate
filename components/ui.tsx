@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { currentUser, signOut, listReviews, teacherReviewItems, type Review, type User } from "../lib/store";
+import { currentUser, signOut, listReviews, listHiddenLessons, listHiddenUnits, teacherReviewItems, type Review, type User } from "../lib/store";
 import { supabaseConfigured } from "../lib/supabase";
 import { ALL_UNITS, type MCQ } from "../lib/data";
 import { scoreQuiz, PRICES } from "../lib/logic";
@@ -17,6 +17,18 @@ export function useUser(): User | null {
     return () => window.removeEventListener("bacaloria-store-change", refresh);
   }, []);
   return user;
+}
+
+/** قوائم الإخفاء التي ضبطها مدير النظام (دروس ووحدات مدمجة مخفية عن الطلاب) — تُقرأ بعد تحميل الصفحة. */
+export function useHidden(): { lessons: string[]; units: string[] } {
+  const [hidden, setHidden] = useState<{ lessons: string[]; units: string[] }>({ lessons: [], units: [] });
+  useEffect(() => {
+    const refresh = () => setHidden({ lessons: listHiddenLessons(), units: listHiddenUnits() });
+    refresh();
+    window.addEventListener("bacaloria-store-change", refresh);
+    return () => window.removeEventListener("bacaloria-store-change", refresh);
+  }, []);
+  return hidden;
 }
 
 /* ===== مكوّنات نظام التصميم المشتركة ===== */
@@ -66,6 +78,10 @@ export function Header() {
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
         <Link href="/" className="flex items-center gap-2.5" aria-label="بكالوريا برو — الرئيسية">
           <img src="/icon.svg" alt="شعار بكالوريا برو" className="h-12 w-12 rounded-xl sm:h-14 sm:w-14" />
+          <span className="leading-tight">
+            <span className="block text-lg font-black text-brand-900">بكالوريا برو</span>
+            <span className="block text-xs font-bold text-slate-500">شرح • تدريب • تقييم • مراجعة • تفاعل</span>
+          </span>
         </Link>
         <nav className="hidden items-center gap-5 text-sm font-bold text-slate-700 lg:flex">
           <Link href="/grade/second" className="hover:text-brand-600">الصف الثاني الثانوي</Link>

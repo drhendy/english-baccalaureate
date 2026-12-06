@@ -128,10 +128,14 @@ type DB = {
   completedLessons: Record<string, string[]>; // email -> lessonIds
   // رموز تفعيل محلية (الوضع التجريبي بلا Supabase): رمز لمرة واحدة لكل معلم بانتظار التفعيل.
   activationTokens: { token: string; email: string; createdAt: string }[];
+  // إخفاء الإدارة: معرّفات دروس ووحدات مدمجة أخفاها مدير النظام عن الطلاب
+  // (بلا حذف محتوى الكتب من الكود — تُستعاد بزر «إظهار» من /admin).
+  hiddenLessons: string[];
+  hiddenUnits: string[];
 };
 
 function emptyDB(): DB {
-  return { users: [], sessionEmail: null, enrollments: [], codes: [], payments: [], results: [], reviews: [], customLessons: [], teacherVideos: [], completedLessons: {}, activationTokens: [] };
+  return { users: [], sessionEmail: null, enrollments: [], codes: [], payments: [], results: [], reviews: [], customLessons: [], teacherVideos: [], completedLessons: {}, activationTokens: [], hiddenLessons: [], hiddenUnits: [] };
 }
 
 export function loadDB(): DB {
@@ -241,13 +245,15 @@ export async function syncFromSupabase(): Promise<void> {
     const { data: sess } = await client.auth.getSession().catch(() => ({ data: { session: null } }));
     const authed = Boolean(sess?.session);
 
-    // الجداول العامة (قراءة للجميع): الملفات ودروس المعلم.
-    const [profilesRes, lessonsRes] = await Promise.all([
+    // الجداول العامة (قراءة للجميع): الملفات ودروس المعلم وعناصر الإخفاء.
+    const [profilesRes, lessonsRes, hiddenRes] = await Promise.all([
       client.from("profiles").select("id,email,display_name,phone,role,created_at"),
       client.from("custom_lessons").select("id,unit_id,title_en,title_ar,summary,video_url,video_minutes,created_by,created_at"),
+      client.from("hidden_items").select("kind,item_id"),
     ]);
     if (profilesRes.error) console.warn("تعذّر سحب الملفات:", profilesRes.error.message);
     if (lessonsRes.error) console.warn("تعذّر سحب دروس المعلم:", lessonsRes.error.message);
+    if (hiddenRes.error) console.warn("تعذّر سحب عناصر الإخفاء:", hiddenRes.error.message);
 
     // الجداول الخاصة بالمستخدم (تحتاج جلسة): المراجعات والنتائج والتقدم والاشتراكات.
     let reviewsRes: { data: unknown; error: { message: string } | null } = { data: null, error: null };
@@ -354,6 +360,15 @@ export async function syncFromSupabase(): Promise<void> {
     for (const p of (paymentsRes.data as PaymentRow[] | null) ?? []) {
       if (db.payments.some((x) => x.code === p.code && x.amount === p.amount)) continue;
       db.payments.push({ id: p.id, userEmail: p.user_email, scope: p.scope, amount: p.amount, method: p.method, status: p.status, code: p.code, createdAt: p.created_at });
+    }
+
+    // عناصر الإخفاء: دمج بمفتاح (النوع + المعرّف) — نسخة Supabase هي الأحدث المشتركة.
+    type HiddenRow = { kind: "lesson" | "unit"; item_id: string };
+    for (const h of (hiddenRes.data as HiddenRow[] | null) ?? []) {
+      const list = h.kind === "lesson" ? (db.hiddenLessons ?? []) : (db.hiddenUnits ?? []);
+      if (!list.includes(h.item_id)) list.push(h.item_id);
+      if (h.kind === "lesson") db.hiddenLessons = list;
+      else db.hiddenUnits = list;
     }
 
     if (JSON.stringify(db) !== before) saveDB(db);
@@ -879,6 +894,107 @@ export function addLesson(l: Omit<CustomLesson, "id" | "createdAt">): CustomLess
 export function listLessons(unitId?: string): CustomLesson[] {
   const all = loadDB().customLessons ?? [];
   return unitId ? all.filter((l) => l.unitId === unitId) : all;
+}
+
+/** تعديل درس مضاف (من الإدارة) — العنوانان والملخص ورابط الفيديو ومدته والوحدة. */
+export function editLesson(
+  id: string,
+  patch: Partial<Pick<CustomLesson, "unitId" | "titleEn" | "titleAr" | "summary" | "videoUrl" | "videoMinutes">>,
+): boolean {
+  const db = loadDB();
+  const lesson = (db.customLessons ?? []).find((l) => l.id === id);
+  if (!lesson) return false;
+  Object.assign(lesson, patch);
+  saveDB(db);
+  pushToSupabase(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    const { error } = await client.from("custom_lessons").upsert(
+      {
+        id: lesson.id,
+        unit_id: lesson.unitId,
+        title_en: lesson.titleEn,
+        title_ar: lesson.titleAr,
+        summary: lesson.summary,
+        video_url: lesson.videoUrl,
+        video_minutes: lesson.videoMinutes,
+        created_by: lesson.createdBy,
+        created_at: lesson.createdAt,
+      },
+      { onConflict: "id" },
+    );
+    if (error) console.warn("تعذّر حفظ تعديل الدرس في Supabase:", error.message);
+  });
+  return true;
+}
+
+/** حذف درس مضاف نهائيًا (من الإدارة) — الدروس المدمجة من الكتب لا تُحذف، بل تُخفى فقط. */
+export function deleteLesson(id: string): boolean {
+  const db = loadDB();
+  const before = (db.customLessons ?? []).length;
+  db.customLessons = (db.customLessons ?? []).filter((l) => l.id !== id);
+  if (db.customLessons.length === before) return false;
+  saveDB(db);
+  pushToSupabase(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    const { error } = await client.from("custom_lessons").delete().eq("id", id);
+    if (error) console.warn("تعذّر حذف الدرس من Supabase:", error.message);
+  });
+  return true;
+}
+
+// ---------- إخفاء الإدارة للدروس والوحدات المدمجة ----------
+// الإخفاء لا يحذف محتوى الكتب من الكود — الدرس أو الوحدة المخفية تختفي
+// عن الطلاب فقط (وتظهر للإدارة والمعلم بشارة «مخفي») وتُستعاد بزر «إظهار».
+
+export function listHiddenLessons(): string[] {
+  return loadDB().hiddenLessons ?? [];
+}
+
+export function listHiddenUnits(): string[] {
+  return loadDB().hiddenUnits ?? [];
+}
+
+export function isLessonHidden(lessonId: string): boolean {
+  return listHiddenLessons().includes(lessonId);
+}
+
+export function isUnitHidden(unitId: string): boolean {
+  return listHiddenUnits().includes(unitId);
+}
+
+function pushHiddenItem(kind: "lesson" | "unit", itemId: string, hidden: boolean, by: string): void {
+  pushToSupabase(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    if (hidden) {
+      const { error } = await client.from("hidden_items").upsert(
+        { kind, item_id: itemId, hidden_by: by },
+        { onConflict: "kind,item_id" },
+      );
+      if (error) console.warn("تعذّر حفظ الإخفاء في Supabase:", error.message);
+    } else {
+      const { error } = await client.from("hidden_items").delete().eq("kind", kind).eq("item_id", itemId);
+      if (error) console.warn("تعذّر حذف الإخفاء من Supabase:", error.message);
+    }
+  });
+}
+
+export function setLessonHidden(lessonId: string, hidden: boolean, by = ""): void {
+  const db = loadDB();
+  const list = db.hiddenLessons ?? [];
+  db.hiddenLessons = hidden ? (list.includes(lessonId) ? list : [...list, lessonId]) : list.filter((x) => x !== lessonId);
+  saveDB(db);
+  pushHiddenItem("lesson", lessonId, hidden, by);
+}
+
+export function setUnitHidden(unitId: string, hidden: boolean, by = ""): void {
+  const db = loadDB();
+  const list = db.hiddenUnits ?? [];
+  db.hiddenUnits = hidden ? (list.includes(unitId) ? list : [...list, unitId]) : list.filter((x) => x !== unitId);
+  saveDB(db);
+  pushHiddenItem("unit", unitId, hidden, by);
 }
 
 // ---------- فيديوهات المعلم المرتبطة بالدروس ----------
