@@ -150,7 +150,7 @@ export function BooksNotice() {
     <div className="rounded-2xl border-2 border-warn-line bg-warn-bg p-4 text-base leading-8 text-amber-900 shadow-card">
       <p className="font-black">📌 مصدر المحتوى</p>
       <p className="mt-1 text-sm leading-7">
-        محتوى الدروس (الكلمات والقواعد والقراءة والتدريبات) من كتابي المقرر الرسميين لوزارة التربية والتعليم (Part 1 وPart 2) وكتاب التقييمات وكتاب القصة — كل عنصر موثق بمرجعه. كتاب المعاصر لم يصل بعد، فأي محتوى إضافي منه بانتظاره.
+        محتوى الدروس (الكلمات والقواعد والقراءة والتدريبات) من كتابي المقرر الرسميين لوزارة التربية والتعليم (Part 1 وPart 2) وكتاب التقييمات وكتاب القصة — كل عنصر موثق بمرجعه. وكتاب المعاصر وصل ومدموج: كلمات فصول القصة 1–5 بمعانيها العربية وتدريباتها، وملحق Pre-Assessment كاملًا في صفحة مستقلة.
       </p>
     </div>
   );
@@ -190,6 +190,54 @@ export function FlashCard({ word, meaning, pronunciation, example }: {
         </span>
       </span>
     </button>
+  );
+}
+
+// ===== عنصر تدريب من كتاب المعاصر — يُستخدم في صفحة القصة وصفحة Pre-Assessment =====
+// السؤال + (الترجمة العربية للسؤال حيث وردت) + الاختيارات + الإجابة النموذجية حيث طبعها الكتاب.
+// ما بلا إجابة مطبوعة يظهر بلا إجابة صراحةً — لا تُخترع إجابة.
+import type { MoasserPracticeItem } from "../lib/moasser-data";
+
+const MOASSER_TYPE_LABEL: Record<string, string> = {
+  "suggested-in-text": "مقترح داخل النص",
+  "jre": "JRE",
+  "jre-suggested": "JRE مقترح",
+  "open-ended-model-answer": "مفتوح — بإجابة نموذجية",
+  "summative": "تلخيصي",
+  "summative-jre": "JRE تلخيصي",
+  "open": "مفتوح",
+  "mcq": "اختيار من متعدد",
+  "trueFalse": "صح / خطأ",
+  "grammar": "قواعد",
+  "wordForm": "صيغ كلمات",
+  "cloze": "إكمال فراغات",
+  "synonym": "مطابقة مرادفات",
+  "essay": "مقال",
+};
+
+export function MoasserPracticeItemView({ item, index }: { item: MoasserPracticeItem; index: number }) {
+  return (
+    <li className="rounded-2xl border border-slate-200 bg-white p-3">
+      <p className="text-sm font-bold leading-7 text-slate-800">
+        {index + 1}. {item.question}
+        {item.type && <span className="mr-2 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-black text-brand-700">{MOASSER_TYPE_LABEL[item.type] ?? item.type}</span>}
+        {item.unit ? <span className="mr-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-black text-amber-800">الوحدة {item.unit}{item.lesson ? ` — الدرس ${item.lesson}` : ""}</span> : null}
+      </p>
+      {item.questionAr && <p className="mt-1 text-sm leading-7 text-slate-600">{item.questionAr}</p>}
+      {item.info && <p className="mt-1 text-sm leading-7 text-slate-600">{item.info}</p>}
+      {item.options && item.options.length > 0 && (
+        <ul className="mt-1 list-disc space-y-1 pr-5 text-sm text-slate-700" dir="ltr">
+          {item.options.map((o) => <li key={o}>{o}</li>)}
+        </ul>
+      )}
+      {item.answer ? (
+        <p className="mt-2 rounded-xl bg-green-50 p-2 text-sm leading-7 text-green-900"><b>إجابة نموذجية من الكتاب:</b> {item.answer}</p>
+      ) : (
+        <p className="mt-2 text-xs font-bold text-amber-700">بلا إجابة مطبوعة في الكتاب — يُحل مع المعلم.</p>
+      )}
+      {item.answerAr && <p className="mt-1 text-sm leading-7 text-slate-600">{item.answerAr}</p>}
+      <p className="mt-1 text-xs text-slate-500">المصدر: {item.source}</p>
+    </li>
   );
 }
 

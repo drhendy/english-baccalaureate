@@ -1,7 +1,8 @@
 import Link from "next/link";
 import Image from "next/image";
 import { STORY_CHAPTER_1, STORY_CHAPTERS_2_10, STORY_NOVEL_SUMMATIVE, STORY_KEY_TERMS, BOOKS_PENDING } from "../../lib/data";
-import { BooksNotice } from "../../components/ui";
+import { MOASSER_STORY_CHAPTERS } from "../../lib/moasser-data";
+import { BooksNotice, FlashCard, MoasserPracticeItemView } from "../../components/ui";
 
 // قسم القصة المستقل — الفصول العشرة من The Lost World (من كتاب القصة).
 // الفصول 1–5 لها أسئلة في كتاب التقييمات أيضًا؛ الفصول 6–10 من كتاب القصة فقط.
@@ -21,6 +22,7 @@ const ALL_CHAPTERS = [
 ];
 
 function ChapterSection({ ch }: { ch: (typeof ALL_CHAPTERS)[number] }) {
+  const moasser = MOASSER_STORY_CHAPTERS.find((c) => c.chapter === ch.chapterNumber);
   return (
     <section className="card" id={`chapter-${ch.chapterNumber}`}>
       <p className="text-sm font-bold text-brand-600">الفصل {ch.chapterNumber}</p>
@@ -32,6 +34,37 @@ function ChapterSection({ ch }: { ch: (typeof ALL_CHAPTERS)[number] }) {
         </span>
       )}
       <p className="mt-3 text-sm leading-8 text-slate-700">{ch.summary}</p>
+
+      {/* ===== إضافة من كتاب المعاصر — كلمات الفصل بالمعاني العربية وتدريباته ===== */}
+      {moasser ? (
+        <>
+          {moasser.points && moasser.points.length > 0 && (
+            <>
+              <h3 className="mt-5 text-lg font-black">الفصل في نقاط — من كتاب المعاصر</h3>
+              <ul className="mt-2 list-disc space-y-1 pr-5 text-sm leading-7 text-slate-700">
+                {moasser.points.map((p) => <li key={p}>{p}</li>)}
+              </ul>
+              <p className="mt-1 text-xs text-slate-500">المصدر: المعاصر — دليل القصة، ص {moasser.pdfPages}</p>
+            </>
+          )}
+          <h3 className="mt-5 text-lg font-black">كلمات الفصل من كتاب المعاصر — اضغط على البطاقة لقلبها</h3>
+          <p className="mt-1 text-sm font-bold text-muted">كلمات الفصل بمعانيها العربية كما في جدول «Words to Learn» في المعاصر.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {moasser.vocabulary.map((v) => (
+              <FlashCard key={v.word} word={v.word} meaning={v.meaningAr} example={v.example} />
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">المصدر: المعاصر — دليل القصة، ص {moasser.pdfPages}</p>
+
+          <h3 className="mt-5 text-lg font-black">تدريبات المعاصر — الفصل {ch.chapterNumber}</h3>
+          <p className="mt-1 text-sm font-bold text-muted">أسئلة المعاصر على الفصل؛ الإجابات النموذجية حيث طبعها الكتاب فقط.</p>
+          <ol className="mt-3 space-y-3">
+            {moasser.practice.map((item, i) => <MoasserPracticeItemView key={`${item.source}-${i}`} item={item} index={i} />)}
+          </ol>
+        </>
+      ) : (
+        <p className="mt-5 rounded-2xl bg-slate-50 p-3 text-sm font-bold text-slate-600">كتاب المعاصر (دليل القصة) يغطي الفصول 1–5 فقط — هذا الفصل بلا إضافة من المعاصر.</p>
+      )}
 
       <h3 className="mt-5 text-lg font-black">الشخصيات</h3>
       <ul className="mt-2 list-disc space-y-1 pr-5 text-sm leading-7 text-slate-700">
@@ -76,6 +109,14 @@ export default function StoryPage() {
         <p className="mt-1 text-sm text-slate-500">{ch1.source} • {ch1.totalChapters} فصول في الكتاب</p>
       </div>
       <BooksNotice />
+
+      <section className="card border-2 border-gold-400 bg-amber-50/60">
+        <h2 className="text-xl font-black text-brand-900">ملحق المعاصر Pre-Assessment</h2>
+        <p className="mt-1 text-sm leading-7 text-slate-700">
+          من كتاب المعاصر: مفردات في السياق، وفهم مقروء (6 قطع)، وإجابة إنشائية مبنية على النص، وصح/خطأ بالدليل للوحدات 1–5، ومهارة الكتابة (6 نماذج)، ومراجعتا تجميع A وB — كلها في صفحة مستقلة.
+        </p>
+        <Link href="/pre-assessment" className="mt-3 inline-block btn-primary px-4 py-2 text-sm">افتح ملحق Pre-Assessment من المعاصر</Link>
+      </section>
 
       <nav className="flex flex-wrap gap-2" aria-label="فصول القصة">
         {ALL_CHAPTERS.map((c) => (

@@ -13,6 +13,7 @@
 // لا تُحفظ كلمات مرور صريحة أبدًا — تُحفظ بصمتها فقط (SHA-256 محليًا،
 // وSupabase Auth يجزّئها هو من جهته عند إنشاء الحساب).
 import { UNIT_1, UNIT_2, UNIT_3, UNIT_4, UNIT_5, UNIT_6, UNIT_7, UNIT_8, UNIT_9, UNIT_10, STORY, WEEKLY_MODELS, WEEKLY_MODELS_2, WEEKLY_MODELS_3, WEEKLY_MODELS_4, WEEKLY_MODELS_5, WEEKLY_MODELS_6, WEEKLY_MODELS_7, WEEKLY_MODELS_8, WEEKLY_MODELS_9, WEEKLY_MODELS_10 } from "./data";
+import { MOASSER_STORY_CHAPTERS, MOASSER_APPENDIX, MOASSER_WRITING, MOASSER_REVIEWS } from "./moasser-data";
 import { getSupabase, supabaseConfigured } from "./supabase";
 
 export type Role = "student" | "teacher" | "admin";
@@ -838,6 +839,22 @@ export function teacherReviewItems(): ReviewItem[] {
     { id: "story-ch1-questions", title: "أسئلة القصة التلخيصية — الفصل الأول" },
     { id: "story-ch1-jre", title: "أسئلة JRE للقصة — الفصل الأول" },
   );
+  // محتوى المعاصر — يراجعه المعلم بزر «تمت المراجعة» مثل باقي المحتوى.
+  for (const c of MOASSER_STORY_CHAPTERS) {
+    items.push(
+      { id: `moasser-story-ch${c.chapter}-vocab`, title: `كلمات الفصل ${c.chapter} من المعاصر — بالمعاني العربية` },
+      { id: `moasser-story-ch${c.chapter}-practice`, title: `تدريبات الفصل ${c.chapter} من المعاصر` },
+    );
+  }
+  for (const s of MOASSER_APPENDIX) {
+    items.push({ id: `moasser-${s.id}`, title: `ملحق Pre-Assessment — ${s.title}` });
+  }
+  items.push(
+    { id: "moasser-writing", title: `مهارة الكتابة من المعاصر — ${MOASSER_WRITING.models.length} نماذج` },
+  );
+  for (const r of MOASSER_REVIEWS) {
+    items.push({ id: `moasser-${r.id}`, title: `المعاصر — ${r.title}` });
+  }
   return items;
 }
 

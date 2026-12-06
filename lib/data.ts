@@ -1,6 +1,9 @@
 // محتوى المنصة — من كتابي المقرر الرسميين (Part 1 وPart 2) وكتاب التقييمات
-// وكتاب القصة. كل عنصر موثق بمرجعه (الكتاب + رقم الصفحة).
-// كتاب المعاصر لم يصل بعد — أي محتوى إضافي منه بانتظاره.
+// وكتاب القصة وكتاب المعاصر (دليل القصة + ملحق Pre-Assessment).
+// كل عنصر موثق بمرجعه (الكتاب + رقم الصفحة).
+// محتوى المعاصر التفصيلي في lib/moasser-data.ts (مستخرج قراءة بصرية من Moasser-EB-L1.pdf).
+
+import { MOASSER_STORY_CHAPTERS } from "./moasser-data";
 
 export type MCQ = {
   id: string;
@@ -43,7 +46,7 @@ export type Unit = {
 };
 
 export const BOOKS_PENDING =
-  "كتابا المقرر الرسميان (Part 1 وPart 2) متاحان الآن ومدموج محتواهما في المنصة: قوائم الكلمات والقواعد ونصوص القراءة لكل الدروس. كتاب المعاصر لم يصل بعد — أي محتوى إضافي منه بانتظاره.";
+  "كتابا المقرر الرسميان (Part 1 وPart 2) وكتاب المعاصر (دليل القصة + ملحق Pre-Assessment) مدموجة محتوياتها في المنصة: قوائم الكلمات والقواعد ونصوص القراءة لكل الدروس، وكلمات القصة بمعانيها العربية من المعاصر. لا توجد كتب أخرى منتظرة لهذا المقرر.";
 
 export const COURSES = [
   {
@@ -341,6 +344,7 @@ export const BOOK_SOURCES = [
   { id: "course-part2", title: "English — Egyptian Baccalaureate, 2nd Year — Part 2 (Student's Book)", file: "Eng-L1-EB-Part2.pdf", pages: "164 صفحة — الوحدات 6–10 (الوحدة 6: ص 6 • الوحدة 7: ص 40 • الوحدة 8: ص 66 • الوحدة 9: ص 101 • الوحدة 10: ص 126)", usedFor: "قوائم الكلمات والقواعد الرسمية ونصوص القراءة وملخصات الدروس للوحدات 6–10" },
   { id: "assessments", title: "Performance Tasks and Assessments — Egyptian Baccalaureate, 2nd Year, First Term", file: "Eng-L1-EB-Assessments-1.pdf", pages: "88 صفحة — الوحدة الأولى: PDF ص 3–16 • الوحدات 2–5: PDF ص 17–82", usedFor: "كل أسئلة الدروس والتقييمات الأسبوعية والواجبات المنزلية وأسئلة القصة" },
   { id: "story", title: "THE LOST WORLD — By Arthur Conan Doyle (نسخة منهجية مبسطة)", file: "Story-En-EB-L1.pdf", pages: "78 صفحة — الفصل الأول: PDF ص 3–8 • الفصول 2–10: PDF ص 9–71 • التقييم التلخيصي: ص 72–75 • Key Terms: ص 76", usedFor: "ملخص الفصول العشرة والشخصيات والأسئلة التلخيصية وأسئلة JRE" },
+  { id: "moasser", title: "Elmoasser — The Lost World Guide + Pre-Assessment (Term 1, 2027)", file: "Moasser-EB-L1.pdf", pages: "128 صفحة — دليل القصة الفصول 1–5 (PDF ص 5–61) + ملحق Pre-Assessment (PDF ص 65–128)", usedFor: "كلمات فصول القصة 1–5 بمعانيها العربية، وتدريبات الفصول بإجاباتها النموذجية حيث وردت، وملحق Pre-Assessment (مفردات في السياق، فهم مقروء، إجابة إنشائية، صح/خطأ، كتابة، مراجعتا تجميع A وB). لا يحتوي وحدات منهج ولا صناديق قواعد ولا الترم الثاني." },
   { id: "unit1-map", title: "خريطة الوحدة الأولى الجاهزة", file: "unit-1-map-living-well.md", pages: "—", usedFor: "عناوين الدروس والكلمات المفتاحية وبنية الوحدة وتقرير المستوى" },
 ];
 
@@ -1203,7 +1207,20 @@ export type StoryChapter = {
   jre: string[];
   assessmentQuestions?: string[];
   note?: string;
+  // محتوى المعاصر للفصل (الفصول 1–5 فقط) — يُملأ من lib/moasser-data.ts:
+  moasserVocabulary?: { word: string; meaningAr: string; example?: string; source: string }[];
+  moasserNotes?: string[];
+  moasserPractice?: { question: string; questionAr?: string; answer?: string | null; answerAr?: string | null; source: string }[];
 };
+
+// محتوى المعاصر لكل فصل (1–5) — من lib/moasser-data.ts.
+// يُستخدم في صفحة القصة لعرض كلمات الفصل بالمعاني العربية وتدريباته.
+export function moasserForChapter(chapterNumber: number) {
+  return MOASSER_STORY_CHAPTERS.find((c) => c.chapter === chapterNumber);
+}
+
+export { MOASSER_STORY_CHAPTERS, MOASSER_APPENDIX, MOASSER_UNIT_ITEMS, MOASSER_WRITING, MOASSER_REVIEWS } from "./moasser-data";
+export type { MoasserWord, MoasserPracticeItem, MoasserChapter, MoasserAppendixSection } from "./moasser-data";
 
 export const STORY_CHAPTERS_2_10: StoryChapter[] = [
   {
