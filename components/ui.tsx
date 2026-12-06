@@ -65,10 +65,10 @@ export function Header() {
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
         <Link href="/" className="flex items-center gap-2.5">
-          <img src="/icon.svg" alt="شعار بكالوريا إنجليزي" className="h-11 w-11 rounded-xl" />
+          <img src="/icon.svg" alt="شعار بكالوريا برو" className="h-11 w-11 rounded-xl" />
           <span className="leading-tight">
-            <span className="block text-lg font-black text-brand-900">بكالوريا — إنجليزي ثانية ثانوي</span>
-            <span className="block text-xs font-bold text-muted">شرح • تدريب • تقييم • مراجعة • تفاعل</span>
+            <span className="block text-lg font-black text-brand-900">بكالوريا برو</span>
+            <span className="block text-xs font-bold text-muted">منصة الإنجليزي لثانية ثانوي • شرح • تدريب • تقييم • مراجعة • تفاعل</span>
           </span>
         </Link>
         <nav className="hidden items-center gap-5 text-sm font-bold text-slate-700 lg:flex">
@@ -122,10 +122,10 @@ export function Footer() {
           <div>
             <p className="flex items-center gap-2 text-lg font-black">
               <img src="/icon.svg" alt="" className="h-9 w-9 rounded-lg" />
-              بكالوريا — إنجليزي ثانية ثانوي
+              بكالوريا برو
             </p>
             <p className="mt-2 max-w-md text-sm leading-7 text-brand-100">
-              شرح وتدريب وتقييم ومراجعة وتفاعل — في مكان واحد. المحتوى يلتزم حرفيًا بكتاب الوزارة وكتاب المعاصر.
+              منصة تعليم الإنجليزي لطلاب ثانية ثانوي نظام البكالوريا — شرح وتدريب وتقييم ومراجعة وتفاعل، في مكان واحد. المحتوى يلتزم حرفيًا بكتاب الوزارة وكتاب المعاصر.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-x-10 gap-y-2 text-sm font-bold">

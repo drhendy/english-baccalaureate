@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" role="img" aria-label="بكالوريا برو — Baccalaureate Pro">
+  <rect width="960" height="300" rx="64" fill="#0b2a5b" stroke="#f2b705" stroke-opacity="0.45" stroke-width="6"/>
+  <!-- Mark: graduation cap + BP (right side, RTL first) -->
+  <g>
+    <path d="M800 78 L916 132 L800 186 L684 132 Z" fill="#f2b705"/>
+    <path d="M724 158 V204 C724 226 876 226 876 204 V158 L800 190 Z" fill="#ffffff"/>
+    <path d="M916 132 V196" fill="none" stroke="#f2b705" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="916" cy="206" r="10" fill="#f2b705"/>
+    <text x="800" y="266" font-size="52" font-weight="900" text-anchor="middle" fill="#ffffff" font-family="Arial, sans-serif" letter-spacing="2">BP</text>
+  </g>
+  <!-- Wordmark -->
+  <text x="648" y="142" font-size="92" font-weight="900" text-anchor="end" fill="#ffffff" font-family="Cairo, Tajawal, Arial, sans-serif">بكالوريا برو</text>
+  <text x="648" y="212" font-size="34" font-weight="700" text-anchor="end" fill="#f2b705" font-family="Arial, sans-serif" letter-spacing="6">BACCALAUREATE PRO</text>
+</svg>

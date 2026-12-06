@@ -27,9 +27,9 @@ export default function Home() {
     <div className="space-y-12">
       {/* ===== الهيرو ===== */}
       <section className="overflow-hidden rounded-3xl bg-gradient-to-b from-brand-950 via-brand-900 to-brand-800 p-8 text-white shadow-lift md:p-12">
-        <span className="badge-gold">بكالوريا — إنجليزي ثانية ثانوي</span>
+        <span className="badge-gold">بكالوريا برو</span>
         <h1 className="mt-4 max-w-3xl text-4xl font-black leading-snug md:text-5xl">
-          منصة الإنجليزي لبكالوريا ثانية ثانوي
+          بكالوريا برو — منصة الإنجليزي لثانية ثانوي
         </h1>
         <p className="mt-4 max-w-2xl text-lg leading-9 text-brand-100">
           شرح وتدريب وتقييم ومراجعة وتفاعل — في مكان واحد. كل حصة فيها فيديو شرح للمعلم، وصور شروح، وبنك أسئلة، واختبارات تفاعلية، ومراجعة نهائية. وتفاعل كل 15 دقيقة أثناء الشرح لقياس فهمك.
