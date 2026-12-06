@@ -75,8 +75,6 @@ export function Header() {
           <Link href="/grade/second" className="hover:text-brand-600">الصف الثاني الثانوي</Link>
           <Link href="/grade/third" className="hover:text-brand-600">الصف الثالث الثانوي</Link>
           <Link href="/courses" className="hover:text-brand-600">المقررات</Link>
-          <Link href="/course/unit-1" className="hover:text-brand-600">الوحدة الأولى</Link>
-          <Link href="/story" className="hover:text-brand-600">القصة</Link>
           <Link href="/pricing" className="hover:text-brand-600">الأسعار والدفع</Link>
           <Link href="/code" className="hover:text-brand-600">تفعيل كود</Link>
         </nav>
