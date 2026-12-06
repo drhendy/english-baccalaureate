@@ -25,28 +25,7 @@ export default function Home() {
   const goal = studentsForMillion();
   return (
     <div className="space-y-12">
-      {/* ===== الهيرو ===== */}
-      <section className="overflow-hidden rounded-3xl bg-gradient-to-b from-brand-950 via-brand-900 to-brand-800 p-8 text-white shadow-lift md:p-12">
-        <span className="badge-gold">بكالوريا برو</span>
-        <h1 className="mt-4 max-w-3xl text-4xl font-black leading-snug md:text-5xl">
-          بكالوريا برو — منصة الإنجليزي لثانية ثانوي
-        </h1>
-        <p className="mt-4 max-w-2xl text-lg leading-9 text-brand-100">
-          شرح وتدريب وتقييم ومراجعة وتفاعل — في مكان واحد. كل حصة فيها فيديو شرح للمعلم، وصور شروح، وبنك أسئلة، واختبارات تفاعلية، ومراجعة نهائية. وتفاعل كل 15 دقيقة أثناء الشرح لقياس فهمك.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-3">
-          <Link href="/course/unit-1" className="btn-gold text-lg">ابدأ الوحدة الأولى</Link>
-          <Link href="/pricing" className="btn rounded-xl border-2 border-white/50 px-5 py-3 text-lg font-bold text-white hover:bg-white/10">الأسعار — الحصة 150 جنيه</Link>
-          <Link href="/signup" className="btn rounded-xl bg-white px-5 py-3 text-lg font-bold text-brand-900 hover:bg-brand-50">إنشاء حساب مجاني</Link>
-        </div>
-        <div className="mt-8 flex flex-wrap gap-2">
-          <span className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-bold">⏱️ كل حصة 5 دقائق مجانية</span>
-          <span className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-bold">📝 اختبار واحد مجانًا لكل حصة</span>
-          <span className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-bold">🔑 كود دخول مربوط بتليفونك واللاب فقط</span>
-        </div>
-      </section>
-
-      {/* ===== اختار صفك الدراسي ===== */}
+      {/* ===== اختار صفك الدراسي — أول ما يظهر في الصفحة ===== */}
       <section>
         <SectionHead
           eyebrow="نظام البكالوريا"
@@ -71,6 +50,27 @@ export default function Home() {
             </p>
             <span className="mt-4 inline-block btn-outline">تحت الإنشاء</span>
           </Link>
+        </div>
+      </section>
+
+      {/* ===== الهيرو ===== */}
+      <section className="overflow-hidden rounded-3xl bg-gradient-to-b from-brand-950 via-brand-900 to-brand-800 p-8 text-white shadow-lift md:p-12">
+        <span className="badge-gold">بكالوريا برو</span>
+        <h1 className="mt-4 max-w-3xl text-4xl font-black leading-snug md:text-5xl">
+          بكالوريا برو — منصة الإنجليزي لثانية ثانوي
+        </h1>
+        <p className="mt-4 max-w-2xl text-lg leading-9 text-brand-100">
+          شرح وتدريب وتقييم ومراجعة وتفاعل — في مكان واحد. كل حصة فيها فيديو شرح للمعلم، وصور شروح، وبنك أسئلة، واختبارات تفاعلية، ومراجعة نهائية. وتفاعل كل 15 دقيقة أثناء الشرح لقياس فهمك.
+        </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link href="/course/unit-1" className="btn-gold text-lg">ابدأ الوحدة الأولى</Link>
+          <Link href="/pricing" className="btn rounded-xl border-2 border-white/50 px-5 py-3 text-lg font-bold text-white hover:bg-white/10">الأسعار — الحصة 150 جنيه</Link>
+          <Link href="/signup" className="btn rounded-xl bg-white px-5 py-3 text-lg font-bold text-brand-900 hover:bg-brand-50">إنشاء حساب مجاني</Link>
+        </div>
+        <div className="mt-8 flex flex-wrap gap-2">
+          <span className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-bold">⏱️ كل حصة 5 دقائق مجانية</span>
+          <span className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-bold">📝 اختبار واحد مجانًا لكل حصة</span>
+          <span className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-bold">🔑 كود دخول مربوط بتليفونك واللاب فقط</span>
         </div>
       </section>
 
