@@ -25,6 +25,10 @@ export type User = {
   phone: string;
   role: Role;
   createdAt: string;
+  // حالة تفعيل البريد — خاصة بالمعلم المسجَّل بنفسه:
+  // false = بانتظار التفعيل من بريده (لا يدخل قبل التفعيل)،
+  // true أو غير موجود = مفعّل (توافق خلفي مع الحسابات القديمة).
+  activated?: boolean;
 };
 
 export type Enrollment = {
@@ -122,10 +126,12 @@ type DB = {
   customLessons: CustomLesson[];
   teacherVideos: TeacherVideo[];
   completedLessons: Record<string, string[]>; // email -> lessonIds
+  // رموز تفعيل محلية (الوضع التجريبي بلا Supabase): رمز لمرة واحدة لكل معلم بانتظار التفعيل.
+  activationTokens: { token: string; email: string; createdAt: string }[];
 };
 
 function emptyDB(): DB {
-  return { users: [], sessionEmail: null, enrollments: [], codes: [], payments: [], results: [], reviews: [], customLessons: [], teacherVideos: [], completedLessons: {} };
+  return { users: [], sessionEmail: null, enrollments: [], codes: [], payments: [], results: [], reviews: [], customLessons: [], teacherVideos: [], completedLessons: {}, activationTokens: [] };
 }
 
 export function loadDB(): DB {
@@ -397,28 +403,88 @@ export function currentUser(): User | null {
   return db.users.find((u) => u.email === db.sessionEmail) ?? null;
 }
 
-export async function signUp(name: string, email: string, phone: string, pass: string): Promise<{ ok: boolean; error?: string }> {
+export type SignUpResult = { ok: boolean; error?: string; needsActivation?: boolean; demoActivationUrl?: string };
+
+// إنشاء حساب بدور يختاره المستخدم من صفحة التسجيل: «طالب» أو «معلم».
+// - الطالب (والإدارة ببريدها): إنشاء فوري وجلسة فورية — بلا تأكيد بريد، كما كان.
+// - المعلم المسجَّل بنفسه: يُنشأ بحالة «بانتظار التفعيل» ولا تُفتح له جلسة
+//   محلية قبل التفعيل؛ مع Supabase يُنشأ الحساب في Auth (هو من يرسل بريد
+//   التأكيد عندما يكون «Confirm email» مفعّلًا، ورابطه يعود إلى /activate)،
+//   وبلا Supabase يُولَّد رمز تفعيل محلي ويُعاد رابطه التجريبي.
+// بريد الإدارة (drhendy1@gmail.com) يبقى دور «إدارة» مهما كان الدور المختار.
+export async function signUp(
+  name: string,
+  email: string,
+  phone: string,
+  pass: string,
+  requestedRole: "student" | "teacher" = "student",
+): Promise<SignUpResult> {
   const db = loadDB();
   const clean = email.trim().toLowerCase();
+  if (!name.trim()) return { ok: false, error: "اكتب اسمك أولًا." };
+  if (!clean.includes("@")) return { ok: false, error: "اكتب بريدًا صحيحًا." };
   if (db.users.some((u) => u.email === clean)) return { ok: false, error: "هذا البريد مسجل بالفعل — سجّل الدخول." };
   if (pass.length < 6) return { ok: false, error: "كلمة المرور 6 أحرف على الأقل." };
-  const role: Role = clean === ADMIN_EMAIL ? "admin" : "student";
+  const role: Role = clean === ADMIN_EMAIL ? "admin" : requestedRole;
   const user: User & { passHash: string } = {
     id: `u-${Date.now().toString(36)}`,
     name: name.trim(),
     email: clean,
     phone: phone.trim(),
     role,
+    // الطالب والإدارة مفعّلان فورًا؛ المعلم المسجَّل بنفسه بانتظار التفعيل من بريده.
+    activated: role === "teacher" ? false : true,
     createdAt: new Date().toISOString(),
     passHash: await hashPass(pass),
   };
-  // مع Supabase: إنشاء الحساب في Supabase Auth أولًا (هو من يجزّئ كلمة المرور
-  // ويحفظها آمنًا)، ثم حفظ ملفه في جدول profiles. إن فشل الاتصال أو كان
-  // الحساب موجودًا أصلًا في Auth، نكمل محليًا ويُرحَّل الحساب عند أول دخول.
   const client = getSupabase();
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const emailRedirectTo = origin ? `${origin}/activate` : undefined;
+
+  // ---- معلم مسجَّل بنفسه: بلا جلسة قبل التفعيل ----
+  if (role === "teacher") {
+    let demoActivationUrl: string | undefined;
+    if (client) {
+      try {
+        const { data, error } = await client.auth.signUp({
+          email: clean,
+          password: pass,
+          options: { emailRedirectTo },
+        });
+        if (error) {
+          if (/already registered|already exists|user already/i.test(error.message)) {
+            return { ok: false, error: "هذا البريد مسجل بالفعل — سجّل الدخول." };
+          }
+          console.warn("تعذّر إنشاء حساب المعلم في Supabase Auth، سيُنشأ محليًا فقط:", error.message);
+        } else if (data.user) {
+          user.id = data.user.id;
+          // مع إيقاف «Confirm email» تكون الجلسة موجودة فورًا فيُحفظ الملف؛
+          // وإن كان التأكيد مفعّلًا يفشل الحفظ بهدوء ويُرحَّل عند أول دخول.
+          if (data.session) await upsertProfile(user, data.user.id);
+        }
+      } catch (e) {
+        console.warn("تعذّر إنشاء حساب المعلم في Supabase Auth، سيُنشأ محليًا فقط:", e instanceof Error ? e.message : e);
+      }
+    } else {
+      // بلا Supabase (الوضع التجريبي): رمز تفعيل محلي لمرة واحدة —
+      // صفحة /activate تتحقق منه، ويُعرض رابطه للمعلم كـ«وضع تجريبي: رابط التفعيل».
+      const token = `act-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      db.activationTokens = [...(db.activationTokens ?? []), { token, email: clean, createdAt: new Date().toISOString() }];
+      demoActivationUrl = origin ? `${origin}/activate?token=${token}` : `/activate?token=${token}`;
+    }
+    db.users.push(user);
+    saveDB(db);
+    return { ok: true, needsActivation: true, demoActivationUrl };
+  }
+
+  // ---- طالب أو إدارة: كما كان — إنشاء فوري وجلسة فورية (بلا تأكيد بريد) ----
   if (client) {
     try {
-      const { data, error } = await client.auth.signUp({ email: clean, password: pass });
+      const { data, error } = await client.auth.signUp({
+        email: clean,
+        password: pass,
+        options: { emailRedirectTo },
+      });
       if (error) {
         if (/already registered|already exists|user already/i.test(error.message)) {
           return { ok: false, error: "هذا البريد مسجل بالفعل — سجّل الدخول." };
@@ -442,6 +508,7 @@ export async function signUp(name: string, email: string, phone: string, pass: s
 
 // إنشاء حساب معلم — من لوحة الإدارة فقط، وليس من صفحة التسجيل العامة.
 // حساب المعلم الواحد للدكتور نفسه. لا يغيّر الجلسة الحالية (جلسة الإدارة).
+// يُنشأ مفعّلًا مباشرة لأن الإدارة تحققت من بريده بنفسها — بلا انتظار بريد تأكيد.
 // ملاحظة Supabase: إنشاء حساب Auth جديد من المتصفح كان سيبدّل جلسة الإدارة
 // بجلسة المعلم، لذلك يُنشأ الحساب محليًا هنا، ويُرحَّل تلقائيًا إلى
 // Supabase Auth + جدول profiles عند أول دخول للمعلم من /login.
@@ -458,12 +525,74 @@ export async function createTeacherAccount(name: string, email: string, phone: s
     email: clean,
     phone: phone.trim(),
     role: "teacher",
+    activated: true,
     createdAt: new Date().toISOString(),
     passHash: await hashPass(pass),
   };
   db.users.push(user);
   saveDB(db);
   return { ok: true };
+}
+
+// ---------- تفعيل حساب المعلم ----------
+// مصدر الحقيقة للتفعيل مع Supabase هو بريد Auth المؤكد (email_confirmed_at)؛
+// والمخزن المحلي يعكس الحالة في حقل activated (غير موجود = مفعّل — توافق خلفي).
+
+/** تفعيل محلي برمز تجريبي (بلا Supabase): يتحقق من الرمز لمرة واحدة ويُفعّل الحساب. */
+export function activateWithToken(token: string): { ok: boolean; email?: string; error?: string } {
+  const db = loadDB();
+  const rec = (db.activationTokens ?? []).find((t) => t.token === token.trim());
+  if (!rec) return { ok: false, error: "رابط التفعيل غير صحيح أو مستخدم من قبل — أعد إنشاء حساب المعلم أو افتح رابط التفعيل من بريدك." };
+  const user = db.users.find((u) => u.email === rec.email);
+  if (!user) return { ok: false, error: "الحساب غير موجود — أنشئ حساب معلم أولًا." };
+  user.activated = true;
+  db.activationTokens = (db.activationTokens ?? []).filter((t) => t.token !== rec.token);
+  saveDB(db);
+  return { ok: true, email: user.email };
+}
+
+/** تثبيت التفعيل محليًا + إكمال الملف في Supabase (يحتاج جلسة). */
+async function markActivatedLocal(email: string, uid?: string): Promise<void> {
+  const db = loadDB();
+  const user = db.users.find((u) => u.email === email.toLowerCase());
+  if (!user) return;
+  user.activated = true;
+  saveDB(db);
+  if (uid) await upsertProfile(user, uid);
+}
+
+/**
+ * تفعيل عبر Supabase — تُستدعى من صفحة /activate:
+ * 1) كود PKCE من رابط البريد (?code=...) يُبدَّل بجلسة،
+ * 2) وإلا جلسة موجودة (التدفق الضمني من رابط البريد، أو جلسة التسجيل
+ *    عند إيقاف «Confirm email») يقرأها supabase-js تلقائيًا.
+ * لا تفتح جلسة محلية هنا — الصفحة تعرض النجاح وزر دخول.
+ */
+export async function activateViaSupabase(): Promise<{ ok: boolean; email?: string; error?: string }> {
+  const client = getSupabase();
+  if (!client || typeof window === "undefined") return { ok: false, error: "Supabase غير مضبوط — استخدم رابط التفعيل التجريبي." };
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get("code");
+  if (code) {
+    const { data, error } = await client.auth.exchangeCodeForSession(code);
+    if (!error && data.user?.email) {
+      await markActivatedLocal(data.user.email, data.user.id);
+      return { ok: true, email: data.user.email };
+    }
+    console.warn("تعذّر تبادل كود التفعيل:", error?.message);
+  }
+  try {
+    const { data } = await client.auth.getSession();
+    const session = data.session;
+    const email = session?.user.email;
+    if (session && email) {
+      await markActivatedLocal(email, session.user.id);
+      return { ok: true, email };
+    }
+  } catch (e) {
+    console.warn("تعذّرت قراءة جلسة Supabase في صفحة التفعيل:", e instanceof Error ? e.message : e);
+  }
+  return { ok: false, error: "لم يصل رمز تأكيد — افتح رابط التفعيل من بريدك مرة أخرى، أو أعد إنشاء حساب المعلم." };
 }
 
 /** ترحيل حساب محلي قديم إلى Supabase Auth + profiles عند أول دخول ناجح محليًا. */
@@ -479,7 +608,7 @@ async function migrateLocalAccountToSupabase(email: string, pass: string, local:
   }
 }
 
-export async function signIn(email: string, pass: string): Promise<{ ok: boolean; error?: string }> {
+export async function signIn(email: string, pass: string): Promise<{ ok: boolean; error?: string; role?: Role }> {
   const db = loadDB();
   const clean = email.trim().toLowerCase();
   const client = getSupabase();
@@ -489,6 +618,12 @@ export async function signIn(email: string, pass: string): Promise<{ ok: boolean
     try {
       const { data, error } = await client.auth.signInWithPassword({ email: clean, password: pass });
       if (!error && data.user) {
+        // معلم مسجَّل بنفسه لم يُفعَّل محليًا بعد لا يدخل قبل التفعيل —
+        // حتى مع إيقاف «Confirm email» يبقى التفعيل شرطًا على هذا الجهاز.
+        const pendingLocal = db.users.find((u) => u.email === clean);
+        if (pendingLocal?.role === "teacher" && pendingLocal.activated === false) {
+          return { ok: false, error: "فعّل حسابك من بريدك أولًا — افتح رابط التفعيل المرسل إلى بريدك." };
+        }
         // جلب الملف (الدور والاسم) من profiles وتثبيته محليًا لتقرأه الصفحات فورًا.
         let role: Role = clean === ADMIN_EMAIL ? "admin" : "student";
         let displayName = clean;
@@ -510,21 +645,23 @@ export async function signIn(email: string, pass: string): Promise<{ ok: boolean
           existing.name = displayName !== clean ? displayName : existing.name;
           existing.phone = phone || existing.phone;
           existing.passHash = passHash;
+          // دخول ناجح عبر Auth = بريد مؤكد في Auth — فعّل الحساب محليًا.
+          existing.activated = true;
         } else {
-          db.users.push({ id: data.user.id, name: displayName, email: clean, phone, role, createdAt: new Date().toISOString(), passHash });
+          db.users.push({ id: data.user.id, name: displayName, email: clean, phone, role, activated: true, createdAt: new Date().toISOString(), passHash });
         }
         db.sessionEmail = clean;
         saveDB(db);
         // إن كان الملف ناقصًا في Supabase، أكمله الآن (الجلسة موجودة).
         const me = db.users.find((u) => u.email === clean);
         if (me) await upsertProfile(me, data.user.id);
-        return { ok: true };
+        return { ok: true, role };
       }
-      if (error && /email not confirmed|not confirmed/i.test(error.message)) {
-        return { ok: false, error: "البريد غير مؤكد — ألغِ «Confirm email» من Supabase (Authentication ← Providers ← Email) كما في README، ثم أعد المحاولة." };
+      // «البريد غير مؤكد» في Auth: لا نرجع فورًا — نجرّب الدخول المحلي أدناه
+      // (الطالب يدخل فورًا محليًا كما كان، والمعلم غير المفعّل يُرفض برسالة التفعيل).
+      if (error && !/email not confirmed|not confirmed/i.test(error.message)) {
+        console.warn("تعذّر الدخول عبر Supabase، سأجرّب الدخول المحلي:", error.message);
       }
-      // أي خطأ آخر (حساب غير موجود في Auth مثلًا): نجرّب الدخول المحلي أدناه
-      // ونرحّل الحساب إلى Auth إن نجح.
     } catch (e) {
       console.warn("تعذّر الدخول عبر Supabase، سأجرّب الدخول المحلي:", e instanceof Error ? e.message : e);
     }
@@ -533,11 +670,15 @@ export async function signIn(email: string, pass: string): Promise<{ ok: boolean
   const user = db.users.find((u) => u.email === clean);
   if (!user) return { ok: false, error: "لا يوجد حساب بهذا البريد — أنشئ حسابًا أولًا." };
   if (user.passHash !== (await hashPass(pass))) return { ok: false, error: "كلمة المرور غير صحيحة." };
+  // معلم غير مفعّل: يرفض الدخول برسالة واضحة حتى يفعّل حسابه من بريده.
+  if (user.role === "teacher" && user.activated === false) {
+    return { ok: false, error: "فعّل حسابك من بريدك أولًا — افتح رابط التفعيل المرسل إلى بريدك." };
+  }
   db.sessionEmail = clean;
   saveDB(db);
   // حساب محلي قديم نجح دخوله — رحّله إلى Supabase Auth في الخلفية.
   if (client) void migrateLocalAccountToSupabase(clean, pass, user);
-  return { ok: true };
+  return { ok: true, role: user.role };
 }
 
 export function signOut() {
@@ -553,6 +694,9 @@ export function setRole(email: string, role: Role) {
   const u = db.users.find((x) => x.email === email.toLowerCase());
   if (u) {
     u.role = role;
+    // طالب أو إدارة مفعّلان دائمًا؛ ومعلم رُفع من حساب نشط يبقى مفعّلًا.
+    // (معلم بانتظار التفعيل يُنقل إلى «طالب» يُفعَّل فورًا بدل أن يبقى مقفلًا.)
+    if (role !== "teacher") u.activated = true;
     saveDB(db);
     // دفع الدور الجديد إلى profiles (سياسة «Profiles admin write» تسمح للإدارة).
     pushToSupabase(async () => {
@@ -573,7 +717,13 @@ export function enrollmentsFor(email: string): Enrollment[] {
   return loadDB().enrollments.filter((e) => e.userEmail === email);
 }
 
+/** الإدارة ترى كل المحتوى المدفوع دون قيد (للمشاهدة فقط — دون تغيير سجلات الدفع أو منطق الأسعار). */
+export function isAdminEmail(email: string): boolean {
+  return loadDB().users.find((u) => u.email === email.toLowerCase())?.role === "admin";
+}
+
 export function hasAccess(email: string, item: { kind: "lesson" | "revision"; lessonId: string; unitId: string }): boolean {
+  if (isAdminEmail(email)) return true;
   const list = enrollmentsFor(email);
   return list.some((e) => {
     if (e.scope === "term") return true;
@@ -585,6 +735,7 @@ export function hasAccess(email: string, item: { kind: "lesson" | "revision"; le
 }
 
 export function ownsUnitOrTerm(email: string, unitId: string): boolean {
+  if (isAdminEmail(email)) return true;
   return enrollmentsFor(email).some((e) => e.scope === "term" || (e.scope === "unit" && e.unitId === unitId));
 }
 

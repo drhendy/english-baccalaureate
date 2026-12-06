@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { SectionHead, StatCard, reviewBadgeClass, reviewStatusLabel, useUser } from "../../components/ui";
 import { ALL_UNITS } from "../../lib/data";
 import { supabaseConfigured } from "../../lib/supabase";
@@ -43,16 +44,21 @@ export default function TeacherPage() {
   const reviews = listReviews();
   const statusOf = (id: string): Review | undefined => reviews.find((r) => r.itemId === id);
 
-  if (!user) return <p className="font-bold">سجّل الدخول بحساب المعلم أولًا.</p>;
-  if (user.role !== "teacher") {
+  if (!user) return <p className="font-bold">سجّل الدخول بحساب المعلم أو الإدارة أولًا.</p>;
+  if (user.role !== "teacher" && user.role !== "admin") {
     return (
       <div className="card space-y-4">
         <h1 className="text-3xl font-black text-brand-900">لوحة المعلم</h1>
         <p className="leading-8 text-slate-700">
-          هذه الصفحة للمعلم (دكتور واحد). حسابك الحالي دوره «{user.role === "student" ? "طالب" : "إدارة"}».
-          حساب المعلم تُنشئه الإدارة (بريد drhendy1@gmail.com) من لوحة الإدارة (/admin) — نموذج «إنشاء حساب معلم» —
-          أو ترفع حسابًا موجودًا إلى دور «معلم» من هناك.
+          هذه الصفحة للمعلم (دكتور واحد) وللإدارة — حسابك الحالي دوره «طالب».
+          المعلم ينشئ حسابه بنفسه من صفحة إنشاء الحساب (/signup) ويختار دور «معلم»،
+          ثم يفعّله من رابط التفعيل المرسل إلى بريده قبل أول دخول — أو تنشئه له
+          الإدارة مفعّلًا مباشرة من لوحة الإدارة (/admin).
         </p>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/signup" className="btn-primary">إنشاء حساب معلم</Link>
+          <Link href="/login" className="btn-outline">تسجيل الدخول</Link>
+        </div>
       </div>
     );
   }
@@ -72,6 +78,11 @@ export default function TeacherPage() {
         <span className="badge-gold">لوحة المعلم — دكتور واحد</span>
         <h1 className="mt-2 text-3xl font-black text-brand-900 md:text-4xl">لوحة المعلم — {user.name}</h1>
         <p className="font-bold text-muted">صفحة إدارة المعلم: تضيف الدروس، وتراجع كل محتوى المقرر، وترفع فيديو الشرح، وتتابع أداء الطلاب.</p>
+        {user.role === "admin" && (
+          <p className="mt-3 rounded-2xl border border-brand-300 bg-brand-50 p-3 text-sm font-black text-brand-800">
+            ⚙️ أنت تدخل كإدارة (drhendy1@gmail.com) — لك كل صلاحيات المعلم هنا: إضافة الدروس ورفع الفيديوهات والمراجعة ومتابعة الطلاب، مثل المعلم تمامًا.
+          </p>
+        )}
       </div>
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
