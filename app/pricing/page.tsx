@@ -2,7 +2,7 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { UNIT_1 } from "../../lib/data";
+import { ALL_UNITS, findLesson, findUnit } from "../../lib/data";
 import { SectionHead, useUser } from "../../components/ui";
 import { addEnrollment, addPayment, getDevice, ownsUnitOrTerm } from "../../lib/store";
 import { generateCode, priceOf, type Scope } from "../../lib/logic";
@@ -16,7 +16,7 @@ const METHODS = [
 
 const PLANS = [
   { id: "lesson", name: "الحصة", price: 150, desc: "حصة واحدة", perks: "5 دقائق مجانية + اختبار واحد مجانًا", featured: false },
-  { id: "unit", name: "الوحدة", price: 500, desc: "4 دروس + المراجعة النهائية مجانية", perks: "كل دروس الوحدة الأولى + بنوك الأسئلة", featured: false },
+  { id: "unit", name: "الوحدة", price: 500, desc: "4 دروس + المراجعة النهائية مجانية", perks: "كل دروس الوحدة + بنوك الأسئلة", featured: false },
   { id: "term", name: "الترم كامل", price: 2000, desc: "كل الوحدات + كل المراجعات مجانية", perks: "وفّر 500 جنيه مقارنة بشراء الوحدات منفصلة", featured: true },
 ] as const;
 
@@ -24,25 +24,32 @@ function PricingInner() {
   const params = useSearchParams();
   const user = useUser();
   const scopeParam = params.get("scope") ?? "unit";
-  const lessonParam = params.get("lesson") ?? UNIT_1.lessons[0].id;
+  // الوحدة المطلوبة: من ?unit= صراحةً، أو من وحدة الدرس المطلوب (?lesson=)، أو الأولى افتراضيًا.
+  // قبل الإصلاح كانت الصفحة مربوطة بالوحدة الأولى دائمًا، فطالب الوحدة 5 كان يدفع على الوحدة 1.
+  const lessonParamRaw = params.get("lesson");
+  const lessonUnit = lessonParamRaw ? findLesson(lessonParamRaw)?.unit : undefined;
+  const initialUnit = findUnit(params.get("unit") ?? lessonUnit?.id ?? "unit-1") ?? ALL_UNITS[0];
+  const lessonParam = lessonParamRaw && lessonUnit?.id === initialUnit.id ? lessonParamRaw : initialUnit.lessons[0].id;
   const [plan, setPlan] = useState<string>(scopeParam);
   const [lessonId, setLessonId] = useState(lessonParam);
+  const [unitId, setUnitId] = useState(initialUnit.id);
   const [method, setMethod] = useState(METHODS[0].id);
   const [done, setDone] = useState<{ code: string; amount: number; label: string } | null>(null);
   const [error, setError] = useState("");
 
-  const lesson = UNIT_1.lessons.find((l) => l.id === lessonId) ?? UNIT_1.lessons[0];
-  const owns = user ? ownsUnitOrTerm(user.email, "unit-1") : false;
+  const unit = findUnit(unitId) ?? ALL_UNITS[0];
+  const lesson = findLesson(lessonId)?.lesson ?? unit.lessons[0];
+  const owns = user ? ownsUnitOrTerm(user.email, unit.id) : false;
 
   const scope: Scope =
-    plan === "lesson" ? { type: "lesson", lessonId } :
-    plan === "unit" ? { type: "unit", unitId: "unit-1" } :
+    plan === "lesson" ? { type: "lesson", lessonId: lesson.id } :
+    plan === "unit" ? { type: "unit", unitId: unit.id } :
     plan === "term" ? { type: "term" } :
-    { type: "revision", lessonId };
+    { type: "revision", lessonId: lesson.id };
   const amount = priceOf(scope, owns);
   const label =
     plan === "lesson" ? `حصة: ${lesson.titleEn}` :
-    plan === "unit" ? "الوحدة الأولى كاملة" :
+    plan === "unit" ? `الوحدة ${unit.id.replace("unit-", "")} كاملة — ${unit.titleEn}` :
     plan === "term" ? "الترم كامل — كل الوحدات" :
     `المراجعة النهائية لدرس ${lesson.titleEn}`;
 
@@ -55,8 +62,8 @@ function PricingInner() {
     addEnrollment({
       userEmail: user.email,
       scope: plan as "lesson" | "unit" | "term" | "revision",
-      lessonId: plan === "lesson" || plan === "revision" ? lessonId : undefined,
-      unitId: plan === "unit" ? "unit-1" : undefined,
+      lessonId: plan === "lesson" || plan === "revision" ? lesson.id : undefined,
+      unitId: plan === "unit" ? unit.id : undefined,
       price: amount,
       code,
     });
@@ -81,7 +88,7 @@ function PricingInner() {
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <Link href="/code" className="btn-primary">فعّل الكود الآن</Link>
-          <Link href="/course/unit-1" className="btn-outline">فتح الوحدة الأولى</Link>
+          <Link href={`/course/${unit.id}`} className="btn-outline">فتح الوحدة {unit.id.replace("unit-", "")}</Link>
         </div>
       </div>
     );
@@ -136,8 +143,20 @@ function PricingInner() {
         {(plan === "lesson" || plan === "revision") && (
           <div className="mt-4">
             <label className="text-sm font-bold text-brand-900">اختر الدرس:</label>
-            <select value={lessonId} onChange={(e) => setLessonId(e.target.value)} className="input mt-1 max-w-xl">
-              {UNIT_1.lessons.map((l) => <option key={l.id} value={l.id}>{l.titleEn} — {l.titleAr}</option>)}
+            <select value={lesson.id} onChange={(e) => setLessonId(e.target.value)} className="input mt-1 max-w-xl">
+              {unit.lessons.map((l) => <option key={l.id} value={l.id}>{l.titleEn} — {l.titleAr}</option>)}
+            </select>
+          </div>
+        )}
+        {plan === "unit" && (
+          <div className="mt-4">
+            <label className="text-sm font-bold text-brand-900">اختر الوحدة:</label>
+            <select
+              value={unit.id}
+              onChange={(e) => { const u = findUnit(e.target.value) ?? ALL_UNITS[0]; setUnitId(u.id); setLessonId(u.lessons[0].id); }}
+              className="input mt-1 max-w-xl"
+            >
+              {ALL_UNITS.map((u) => <option key={u.id} value={u.id}>الوحدة {u.id.replace("unit-", "")} — {u.titleEn}</option>)}
             </select>
           </div>
         )}

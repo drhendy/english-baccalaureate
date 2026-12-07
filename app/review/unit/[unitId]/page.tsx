@@ -72,7 +72,7 @@ export default function UnitFinalReviewPage() {
           <LockCard
             title={`المراجعة النهائية للوحدة ${unitNum}`}
             price={500}
-            href="/pricing?scope=unit"
+            href={`/pricing?scope=unit&unit=${unit.id}`}
           />
           <p className="rounded-xl bg-amber-50 p-4 text-center text-sm font-bold leading-7 text-amber-800">
             المراجعة النهائية للوحدة مجانية مع اشتراك الوحدة (500 جنيه) أو الترم الكامل — أو اشترِ مراجعة كل درس على حدة (100 جنيه للدرس) من روابط مراجعات الدروس بالأسفل.

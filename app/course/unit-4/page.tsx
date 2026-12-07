@@ -137,7 +137,7 @@ export default function Unit4Page() {
       <section className="card bg-brand-50">
         <h3 className="font-black text-brand-900">الأسعار</h3>
         <p className="mt-1 text-sm leading-7">الوحدة كاملة: 500 جنيه (المراجعة النهائية مجانية معها) • الحصة: 150 جنيه • الترم كامل: 2000 جنيه • المراجعة النهائية مع الحصة الواحدة: 100 جنيه.</p>
-        <Link href="/pricing" className="mt-3 inline-block btn-primary px-4 py-2 text-sm">الاشتراك والدفع</Link>
+        <Link href="/pricing?scope=unit&unit=unit-4" className="mt-3 inline-block btn-primary px-4 py-2 text-sm">الاشتراك والدفع</Link>
         <Link href="/review/unit/unit-4" className="mt-3 inline-block btn-gold px-4 py-2 text-sm">المراجعة النهائية للوحدة ←</Link>
       </section>
 
