@@ -12,7 +12,7 @@
 // بهذا لا تنكسر أي صفحة إن تأخر الشبكة أو غابت المفاتيح.
 // لا تُحفظ كلمات مرور صريحة أبدًا — تُحفظ بصمتها فقط (SHA-256 محليًا،
 // وSupabase Auth يجزّئها هو من جهته عند إنشاء الحساب).
-import { UNIT_1, UNIT_2, UNIT_3, UNIT_4, UNIT_5, UNIT_6, UNIT_7, UNIT_8, UNIT_9, UNIT_10, STORY, WEEKLY_MODELS, WEEKLY_MODELS_2, WEEKLY_MODELS_3, WEEKLY_MODELS_4, WEEKLY_MODELS_5, WEEKLY_MODELS_6, WEEKLY_MODELS_7, WEEKLY_MODELS_8, WEEKLY_MODELS_9, WEEKLY_MODELS_10 } from "./data";
+import { UNIT_1, UNIT_2, UNIT_3, UNIT_4, UNIT_5, UNIT_6, UNIT_7, UNIT_8, UNIT_9, UNIT_10, STORY, WEEKLY_MODELS, WEEKLY_MODELS_2, WEEKLY_MODELS_3, WEEKLY_MODELS_4, WEEKLY_MODELS_5, WEEKLY_MODELS_6, WEEKLY_MODELS_7, WEEKLY_MODELS_8, WEEKLY_MODELS_9, WEEKLY_MODELS_10, TEACHER_COURSES, ENGLISH_COURSE_ID, type TeacherAssignment, type TermId } from "./data";
 import { MOASSER_STORY_CHAPTERS, MOASSER_APPENDIX, MOASSER_WRITING, MOASSER_REVIEWS } from "./moasser-data";
 import { getSupabase, supabaseConfigured } from "./supabase";
 
@@ -29,6 +29,10 @@ export type User = {
   // false = بانتظار التفعيل من بريده (لا يدخل قبل التفعيل)،
   // true أو غير موجود = مفعّل (توافق خلفي مع الحسابات القديمة).
   activated?: boolean;
+  // تخصيص المعلم بالمقرر والترم — قائمة بعناصر { courseId, term }.
+  // معلم بلا تخصيص محفوظ يأخذ افتراضيًا المقرر الإنجليزي + الترم الأول
+  // (انظر teacherAssignments أدناه). الإدارة لا تُقيَّد بتخصيص.
+  assignments?: TeacherAssignment[];
 };
 
 export type Enrollment = {
@@ -132,10 +136,13 @@ type DB = {
   // (بلا حذف محتوى الكتب من الكود — تُستعاد بزر «إظهار» من /admin).
   hiddenLessons: string[];
   hiddenUnits: string[];
+  // بريدات حسابات حذفها مدير النظام — لا تدخل ولا تُعاد إنشاؤها ذاتيًا أبدًا؛
+  // وإعادة إنشائها من /admin فقط ترفع الحذف عنها.
+  deletedEmails: string[];
 };
 
 function emptyDB(): DB {
-  return { users: [], sessionEmail: null, enrollments: [], codes: [], payments: [], results: [], reviews: [], customLessons: [], teacherVideos: [], completedLessons: {}, activationTokens: [], hiddenLessons: [], hiddenUnits: [] };
+  return { users: [], sessionEmail: null, enrollments: [], codes: [], payments: [], results: [], reviews: [], customLessons: [], teacherVideos: [], completedLessons: {}, activationTokens: [], hiddenLessons: [], hiddenUnits: [], deletedEmails: [] };
 }
 
 export function loadDB(): DB {
@@ -209,6 +216,7 @@ async function upsertProfile(user: User, uid: string): Promise<void> {
     display_name: user.name,
     phone: user.phone,
     role: user.role,
+    assignments: user.assignments ?? [],
   });
   if (error) console.warn("تعذّر حفظ الملف في Supabase:", error.message);
 }
@@ -247,7 +255,7 @@ export async function syncFromSupabase(): Promise<void> {
 
     // الجداول العامة (قراءة للجميع): الملفات ودروس المعلم وعناصر الإخفاء.
     const [profilesRes, lessonsRes, hiddenRes] = await Promise.all([
-      client.from("profiles").select("id,email,display_name,phone,role,created_at"),
+      client.from("profiles").select("id,email,display_name,phone,role,assignments,created_at"),
       client.from("custom_lessons").select("id,unit_id,title_en,title_ar,summary,video_url,video_minutes,created_by,created_at"),
       client.from("hidden_items").select("kind,item_id"),
     ]);
@@ -277,8 +285,8 @@ export async function syncFromSupabase(): Promise<void> {
     const db: DB = raw ? { ...emptyDB(), ...JSON.parse(raw) } : emptyDB();
     const before = JSON.stringify(db);
 
-    // الملفات: دمج بالبريد — يُحدَّث الاسم والتليفون والدور، وتبقى بصمة كلمة المرور المحلية.
-    type ProfileRow = { id: string; email: string; display_name: string; phone: string; role: Role; created_at: string };
+    // الملفات: دمج بالبريد — يُحدَّث الاسم والتليفون والدور والتخصيص، وتبقى بصمة كلمة المرور المحلية.
+    type ProfileRow = { id: string; email: string; display_name: string; phone: string; role: Role; assignments?: unknown; created_at: string };
     for (const p of (profilesRes.data as ProfileRow[] | null) ?? []) {
       const existing = db.users.find((u) => u.email === p.email.toLowerCase());
       if (existing) {
@@ -286,6 +294,7 @@ export async function syncFromSupabase(): Promise<void> {
         existing.name = p.display_name || existing.name;
         existing.phone = p.phone || existing.phone;
         existing.role = p.role;
+        if (Array.isArray(p.assignments)) existing.assignments = normalizeAssignments(p.assignments as TeacherAssignment[]);
       } else {
         db.users.push({
           id: p.id,
@@ -293,6 +302,7 @@ export async function syncFromSupabase(): Promise<void> {
           email: p.email.toLowerCase(),
           phone: p.phone || "",
           role: p.role,
+          assignments: Array.isArray(p.assignments) ? normalizeAssignments(p.assignments as TeacherAssignment[]) : undefined,
           createdAt: p.created_at || new Date().toISOString(),
           passHash: "",
         });
@@ -432,6 +442,8 @@ export async function signUp(
 ): Promise<SignUpResult> {
   const db = loadDB();
   const clean = email.trim().toLowerCase();
+  // حساب حذفه مدير النظام لا يُعاد إنشاؤه ذاتيًا أبدًا.
+  if ((db.deletedEmails ?? []).includes(clean)) return { ok: false, error: "هذا الحساب محذوف — تواصل مع إدارة المنصة." };
   if (!name.trim()) return { ok: false, error: "اكتب اسمك أولًا." };
   if (!clean.includes("@")) return { ok: false, error: "اكتب بريدًا صحيحًا." };
   if (db.users.some((u) => u.email === clean)) return { ok: false, error: "هذا البريد مسجل بالفعل — سجّل الدخول." };
@@ -487,11 +499,13 @@ export async function signUp(
 // ملاحظة Supabase: إنشاء حساب Auth جديد من المتصفح كان سيبدّل جلسة الإدارة
 // بجلسة المعلم، لذلك يُنشأ الحساب محليًا هنا، ويُرحَّل تلقائيًا إلى
 // Supabase Auth + جدول profiles عند أول دخول للمعلم من /login.
-export async function createTeacherAccount(name: string, email: string, phone: string, pass: string): Promise<{ ok: boolean; error?: string }> {
+export async function createTeacherAccount(name: string, email: string, phone: string, pass: string, assignments?: TeacherAssignment[]): Promise<{ ok: boolean; error?: string }> {
   const db = loadDB();
   const clean = email.trim().toLowerCase();
   if (!name.trim()) return { ok: false, error: "اكتب اسم المعلم أولًا." };
   if (!clean.includes("@")) return { ok: false, error: "اكتب بريدًا صحيحًا." };
+  // إعادة إنشاء معلم محذوف من /admin ترفع الحذف عنه (قرار الإدارة).
+  if ((db.deletedEmails ?? []).includes(clean)) db.deletedEmails = db.deletedEmails.filter((e) => e !== clean);
   if (db.users.some((u) => u.email === clean)) return { ok: false, error: "هذا البريد مسجل بالفعل — استخدم بريدًا آخر أو ارفع الحساب من القائمة." };
   if (pass.length < 6) return { ok: false, error: "كلمة المرور 6 أحرف على الأقل." };
   const user: User & { passHash: string } = {
@@ -501,6 +515,7 @@ export async function createTeacherAccount(name: string, email: string, phone: s
     phone: phone.trim(),
     role: "teacher",
     activated: true,
+    assignments: normalizeAssignments(assignments),
     createdAt: new Date().toISOString(),
     passHash: await hashPass(pass),
   };
@@ -586,6 +601,8 @@ async function migrateLocalAccountToSupabase(email: string, pass: string, local:
 export async function signIn(email: string, pass: string): Promise<{ ok: boolean; error?: string; role?: Role }> {
   const db = loadDB();
   const clean = email.trim().toLowerCase();
+  // حساب حذفه مدير النظام لا يدخل أبدًا — حتى لو بقي حسابه في Supabase Auth.
+  if ((db.deletedEmails ?? []).includes(clean)) return { ok: false, error: "هذا الحساب محذوف — تواصل مع إدارة المنصة." };
   const client = getSupabase();
 
   // مع Supabase: الدخول عبر Supabase Auth أولًا.
@@ -664,6 +681,59 @@ export function signOut() {
   saveDB(db);
 }
 
+// ---------- تخصيص المعلم بالمقرر والترم ----------
+// التخصيص الافتراضي لمعلم بلا تخصيص محفوظ: المقرر الإنجليزي + الترم الأول.
+export const DEFAULT_TEACHER_ASSIGNMENTS: TeacherAssignment[] = [{ courseId: ENGLISH_COURSE_ID, term: 1 }];
+
+// تنظيف قائمة تخصيصات: مقررات موجودة وترم 1 أو 2 فقط، وبلا تكرار.
+// قائمة فارغة أو غير صالحة تعود إلى التخصيص الافتراضي.
+export function normalizeAssignments(list?: TeacherAssignment[] | null): TeacherAssignment[] {
+  const seen = new Set<string>();
+  const clean: TeacherAssignment[] = [];
+  for (const a of list ?? []) {
+    if (!a || typeof a.courseId !== "string") continue;
+    const course = TEACHER_COURSES.find((c) => c.id === a.courseId);
+    if (!course || (a.term !== 1 && a.term !== 2) || !course.terms.includes(a.term as TermId)) continue;
+    const key = `${a.courseId}|${a.term}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push({ courseId: a.courseId, term: a.term });
+  }
+  return clean.length ? clean : [...DEFAULT_TEACHER_ASSIGNMENTS];
+}
+
+// تخصيصات معلم — الإدارة والطالب بلا تخصيص (الإدارة ترى كل شيء).
+export function teacherAssignments(user: User | null | undefined): TeacherAssignment[] {
+  if (!user || user.role !== "teacher") return [];
+  return normalizeAssignments(user.assignments);
+}
+
+// معلمو مقرر وترم معينين — لعرض «معلم المقرر» في صفحة المقررات.
+export function teachersForCourse(courseId: string, term: TermId): User[] {
+  return loadDB().users.filter(
+    (u) => u.role === "teacher" && teacherAssignments(u).some((a) => a.courseId === courseId && a.term === term),
+  );
+}
+
+// تغيير تخصيص معلم موجود — من لوحة الإدارة فقط.
+export function setTeacherAssignments(email: string, assignments: TeacherAssignment[]): { ok: boolean; error?: string } {
+  const db = loadDB();
+  const u = db.users.find((x) => x.email === email.toLowerCase());
+  if (!u) return { ok: false, error: "الحساب غير موجود." };
+  if (u.role !== "teacher") return { ok: false, error: "التخصيص للمعلم فقط — هذا الحساب ليس حساب معلم." };
+  const clean = normalizeAssignments(assignments);
+  u.assignments = clean;
+  saveDB(db);
+  // دفع التخصيص الجديد إلى profiles (سياسة «Profiles admin write» تسمح للإدارة).
+  pushToSupabase(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    const { error } = await client.from("profiles").update({ assignments: clean }).eq("email", u.email);
+    if (error) console.warn("تعذّر تحديث التخصيص في Supabase:", error.message);
+  });
+  return { ok: true };
+}
+
 export function setRole(email: string, role: Role) {
   const db = loadDB();
   const u = db.users.find((x) => x.email === email.toLowerCase());
@@ -672,15 +742,48 @@ export function setRole(email: string, role: Role) {
     // طالب أو إدارة مفعّلان دائمًا؛ ومعلم رُفع من حساب نشط يبقى مفعّلًا.
     // (معلم بانتظار التفعيل يُنقل إلى «طالب» يُفعَّل فورًا بدل أن يبقى مقفلًا.)
     if (role !== "teacher") u.activated = true;
+    // معلم رُفع من القائمة بلا تخصيص يأخذ التخصيص الافتراضي (الإنجليزية + الترم الأول).
+    if (role === "teacher" && !(u.assignments ?? []).length) u.assignments = [...DEFAULT_TEACHER_ASSIGNMENTS];
     saveDB(db);
     // دفع الدور الجديد إلى profiles (سياسة «Profiles admin write» تسمح للإدارة).
     pushToSupabase(async () => {
       const client = getSupabase();
       if (!client) return;
-      const { error } = await client.from("profiles").update({ role }).eq("email", u.email);
+      const { error } = await client.from("profiles").update({ role, assignments: u.assignments ?? [] }).eq("email", u.email);
       if (error) console.warn("تعذّر تحديث الدور في Supabase:", error.message);
     });
   }
+}
+
+/**
+ * حذف حساب (يستخدمه مدير النظام لحذف معلم من /admin).
+ * - يرفض حذف حساب الإدارة نفسه.
+ * - يزيل الحساب من المستخدمين ويضيف بريده إلى قائمة المحذوفين فلا يدخل
+ *   ولا يُعاد إنشاؤه ذاتيًا أبدًا (حتى لو بقي حسابه في Supabase Auth —
+ *   فالحذف الكامل من Auth يتم من لوحة Supabase نفسها).
+ * - الدروس والفيديوهات والمراجعات التي عملها تبقى موجودة.
+ * - إعادة إنشائه من /admin عبر createTeacherAccount ترفع الحذف عنه.
+ */
+export function deleteUser(email: string): { ok: boolean; error?: string } {
+  const db = loadDB();
+  const clean = email.trim().toLowerCase();
+  if (isAdminEmail(clean)) return { ok: false, error: "لا يمكن حذف حساب مدير النظام." };
+  const idx = db.users.findIndex((x) => x.email === clean);
+  if (idx === -1) return { ok: false, error: "لا يوجد حساب بهذا البريد." };
+  db.users.splice(idx, 1);
+  if (!db.deletedEmails) db.deletedEmails = [];
+  if (!db.deletedEmails.includes(clean)) db.deletedEmails.push(clean);
+  if (db.sessionEmail === clean) db.sessionEmail = null;
+  saveDB(db);
+  // حذف الملف من profiles (سياسة «Profiles admin write» تسمح للإدارة)؛
+  // وحساب Auth نفسه لا يُحذف من المتصفح — يُحذف من لوحة Supabase عند تفعيلها.
+  pushToSupabase(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    const { error } = await client.from("profiles").delete().eq("email", clean);
+    if (error) console.warn("تعذّر حذف الملف من Supabase:", error.message);
+  });
+  return { ok: true };
 }
 
 export function listUsers(): User[] {

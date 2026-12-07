@@ -1,12 +1,15 @@
 "use client";
 import Link from "next/link";
-import { COURSES, UNITS, UNITS_TERM2 } from "../../lib/data";
+import { COURSES, UNITS, UNITS_TERM2, ENGLISH_COURSE_ID } from "../../lib/data";
+import { teachersForCourse } from "../../lib/store";
 import { BooksNotice, useHidden, useUser } from "../../components/ui";
 
 export default function CoursesPage() {
   const user = useUser();
   const { units: hiddenUnits } = useHidden();
   const isStaff = user?.role === "admin" || user?.role === "teacher";
+  // معلم المقرر — أول معلم مخصّص للإنجليزية + الترم الأول (لا يُخترع اسم).
+  const englishTeachers = teachersForCourse(ENGLISH_COURSE_ID, 1);
   return (
     <div className="space-y-6">
       <h1 className="text-3xl font-black text-brand-900">المقررات</h1>
@@ -19,6 +22,9 @@ export default function CoursesPage() {
             <h2 className="mt-1 text-xl font-black">{c.title}</h2>
             <p className="mt-2 text-sm leading-7 text-slate-600">{c.description}</p>
             <p className="mt-2 text-sm font-bold">{c.status}{c.term ? ` — ${c.term}` : ""}</p>
+            {c.id === "english-2nd-baccalaureate" && englishTeachers.length > 0 && (
+              <p className="mt-2 text-sm font-black text-brand-700">👨‍🏫 معلم المقرر: {englishTeachers.map((t) => t.name).join("، ")}</p>
+            )}
             {c.id === "english-2nd-baccalaureate" ? (
               <div className="mt-4 space-y-2">
                 {(isStaff || !hiddenUnits.includes("unit-1")) && (<Link href="/course/unit-1" className="inline-block btn-primary">فتح المقرر — الوحدة الأولى</Link>)}

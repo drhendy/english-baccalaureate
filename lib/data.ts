@@ -4225,3 +4225,47 @@ export function findLesson(lessonId: string): { lesson: Lesson; unit: Unit } | n
 export function findUnit(unitId: string): Unit | undefined {
   return ALL_UNITS.find((u) => u.id === unitId);
 }
+
+// ---------- المقررات والترمات وتخصيص المعلم ----------
+// تقسيم الترمات المعتمد في المنصة (ظاهر حيًا في /courses وفي جدول صفحات README):
+// الترم الأول = الوحدات 1–5 (Part 1 من كتاب المقرر)، والترم الثاني = الوحدات 6–10 (Part 2).
+export type TermId = 1 | 2;
+export type TeacherAssignment = { courseId: string; term: TermId };
+export const ENGLISH_COURSE_ID = "english-2nd-baccalaureate";
+export const TEACHER_COURSES: { id: string; title: string; terms: TermId[] }[] = [
+  { id: ENGLISH_COURSE_ID, title: "اللغة الإنجليزية — ثانية ثانوي بكالوريا", terms: [1, 2] },
+  // مقررات أخرى تُضاف هنا لاحقًا بنفس البنية (مع ترميها).
+];
+export const TERM_UNITS: Record<TermId, Unit[]> = { 1: UNITS, 2: UNITS_TERM2 };
+export const TERM_LABEL: Record<TermId, string> = { 1: "الترم الأول", 2: "الترم الثاني" };
+export function termOfUnit(unitId: string): TermId | null {
+  if (UNITS.some((u) => u.id === unitId)) return 1;
+  if (UNITS_TERM2.some((u) => u.id === unitId)) return 2;
+  return null;
+}
+export function courseTitle(courseId: string): string {
+  return TEACHER_COURSES.find((c) => c.id === courseId)?.title ?? courseId;
+}
+export function assignmentLabel(a: TeacherAssignment): string {
+  return `${courseTitle(a.courseId)} — ${TERM_LABEL[a.term]}`;
+}
+export function formatAssignments(list: TeacherAssignment[]): string {
+  if (!list.length) return "بلا تخصيص";
+  return list.map(assignmentLabel).join(" • ");
+}
+// وحدة عنصر المراجعة — من معرّفه (lesson-N-… أو unit-N-test أو weekly-unit-N-…).
+// null = عنصر على مستوى المقرر كله (القصة والمعاصر) فيظهر لكل الترمات.
+export function unitIdOfReviewItem(itemId: string): string | null {
+  const lesson = itemId.match(/^lesson-(\d+)-/);
+  if (lesson) {
+    const n = Number(lesson[1]);
+    if (n >= 1 && n <= 40) return `unit-${Math.ceil(n / 4)}`;
+    return null;
+  }
+  const unitTest = itemId.match(/^unit-(\d+)-test$/);
+  if (unitTest) return `unit-${unitTest[1]}`;
+  const weeklyUnit = itemId.match(/^weekly-unit-(\d+)-/);
+  if (weeklyUnit) return `unit-${weeklyUnit[1]}`;
+  if (itemId.startsWith("weekly-")) return "unit-1";
+  return null;
+}

@@ -2,9 +2,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { SectionHead, StatCard, reviewBadgeClass, reviewStatusLabel, useUser } from "../../components/ui";
-import { ALL_UNITS } from "../../lib/data";
+import { ALL_UNITS, TERM_LABEL, termOfUnit, unitIdOfReviewItem, formatAssignments } from "../../lib/data";
 import { supabaseConfigured } from "../../lib/supabase";
-import { listUsers, setReview, listReviews, teacherReviewItems, addLesson, listLessons, uploadLessonVideo, saveTeacherVideo, listTeacherVideos, type Review } from "../../lib/store";
+import { listUsers, setReview, listReviews, teacherReviewItems, teacherAssignments, addLesson, listLessons, uploadLessonVideo, saveTeacherVideo, listTeacherVideos, type Review } from "../../lib/store";
 
 function listResults() {
   return (typeof window === "undefined" ? [] : JSON.parse(localStorage.getItem("bacaloria-eng-v1") ?? "{}").results ?? []) as { userEmail: string; quizId: string; percent: number }[];
@@ -12,9 +12,9 @@ function listResults() {
 
 // صلاحيات المعلم — تُعرض في بطاقة واضحة أعلى اللوحة.
 const TEACHER_PERMISSIONS = [
-  "إضافة فيديو شرح لأي درس في أي وحدة من الوحدات العشر — رفع ملف فيديو أو تسجيل رابط فيديو",
-  "إضافة دروس جديدة لأي وحدة — تظهر للطلاب في صفحة الوحدة بعلامة «أضافه المعلم»",
-  "مراجعة كل محتوى المقرر — ملخصات ونصوص قراءة وبنوك أسئلة واختبارات وواجبات وتقييمات أسبوعية والقصة",
+  "إضافة فيديو شرح لدروس مقرراتك المخصصة — رفع ملف فيديو أو تسجيل رابط فيديو",
+  "إضافة دروس جديدة لوحدات مقرراتك — تظهر للطلاب في صفحة الوحدة بعلامة «أضافه المعلم»",
+  "مراجعة محتوى مقرراتك — ملخصات ونصوص قراءة وبنوك أسئلة واختبارات وواجبات وتقييمات أسبوعية والقصة",
   "متابعة أداء الطلاب — نتائج الاختبارات والمتوسط لكل طالب",
   "إدارة بنك الأسئلة والاختبارات — اعتمادها أو طلب تعديلات عليها بملاحظة للمساعد",
 ];
@@ -40,6 +40,8 @@ export default function TeacherPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState("");
   const [uploadedUrl, setUploadedUrl] = useState("");
+  // تبويب الترم — يظهر فقط إن كان المعلم مخصّصًا للترمين معًا.
+  const [termTab, setTermTab] = useState<"all" | 1 | 2>("all");
 
   const reviews = listReviews();
   const statusOf = (id: string): Review | undefined => reviews.find((r) => r.itemId === id);
@@ -64,11 +66,33 @@ export default function TeacherPage() {
   const students = listUsers().filter((u) => u.role === "student");
   const results = listResults();
   const reviewItems = teacherReviewItems();
-  const pending = reviewItems.filter((i) => !statusOf(i.id)).length;
-  const approved = reviewItems.filter((i) => statusOf(i.id)?.status === "approved").length;
-  const reviewed = reviewItems.filter((i) => statusOf(i.id)?.status === "reviewed").length;
-  const myLessons = listLessons().filter((l) => l.createdBy === user.email);
-  const myVideos = listTeacherVideos().filter((v) => v.createdBy === user.email);
+  // نطاق المعلم: أدوات اللوحة مقيّدة بتخصيصه (المقرر والترم) — والإدارة بلا تقييد.
+  // تقسيم الترمات: الترم الأول = الوحدات 1–5، والترم الثاني = الوحدات 6–10.
+  const isAdmin = user.role === "admin";
+  const assignments = teacherAssignments(user);
+  const assignedTerms = (isAdmin ? [1, 2] : [...new Set(assignments.map((a) => a.term))]) as (1 | 2)[];
+  const scopedUnits = ALL_UNITS.filter((u) => {
+    const t = termOfUnit(u.id);
+    return t !== null && assignedTerms.includes(t);
+  });
+  const visibleUnits = termTab === "all" ? scopedUnits : scopedUnits.filter((u) => termOfUnit(u.id) === termTab);
+  // الوحدة الفعّالة في النماذج — إن لم تكن الوحدة المختارة داخل النطاق نأخذ أول وحدة فيه.
+  const addUnitId = visibleUnits.some((u) => u.id === unitId) ? unitId : (visibleUnits[0]?.id ?? "unit-1");
+  const uploadUnitIdEffective = visibleUnits.some((u) => u.id === uploadUnitId) ? uploadUnitId : (visibleUnits[0]?.id ?? "unit-1");
+  // عناصر المراجعة داخل النطاق — عناصر القصة والمعاصر على مستوى المقرر فتظهر لكل الترمات.
+  const scopedReviewItems = reviewItems.filter((item) => {
+    const uid = unitIdOfReviewItem(item.id);
+    return !uid || scopedUnits.some((u) => u.id === uid);
+  });
+  const visibleReviewItems = reviewItems.filter((item) => {
+    const uid = unitIdOfReviewItem(item.id);
+    return !uid || visibleUnits.some((u) => u.id === uid);
+  });
+  const pending = scopedReviewItems.filter((i) => !statusOf(i.id)).length;
+  const approved = scopedReviewItems.filter((i) => statusOf(i.id)?.status === "approved").length;
+  const reviewed = scopedReviewItems.filter((i) => statusOf(i.id)?.status === "reviewed").length;
+  const myLessons = listLessons().filter((l) => l.createdBy === user.email && scopedUnits.some((u) => u.id === l.unitId));
+  const myVideos = listTeacherVideos().filter((v) => v.createdBy === user.email && scopedUnits.some((u) => u.id === v.unitId));
 
   return (
     <div className="space-y-8" key={refresh}>
@@ -85,9 +109,33 @@ export default function TeacherPage() {
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="طلاب مسجلون" value={`${students.length}`} sub="طالب على المنصة" />
-        <StatCard label="عناصر محتوى بانتظار مراجعتك" value={`${pending}`} sub={`من أصل ${reviewItems.length} عنصرًا`} />
+        <StatCard label="عناصر محتوى بانتظار مراجعتك" value={`${pending}`} sub={`من أصل ${scopedReviewItems.length} عنصرًا في نطاقك`} />
         <StatCard label="عناصر معتمدة" value={`${approved}`} sub="اعتمدتها من محتوى المقرر" />
         <StatCard label="عناصر تمت مراجعتها" value={`${reviewed}`} sub="راجعتها كاملة ✓" />
+      </section>
+
+      {/* ===== مقرراتي — التخصيص بالمقرر والترم ===== */}
+      <section className="card">
+        <SectionHead eyebrow="تخصيصي" title="مقرراتي" sub={isAdmin ? "أنت تدخل كإدارة — ترى كل المقررات والترمين بلا تقييد." : "المقرر والترم المخصّصان لك من إدارة المنصة — أدوات هذه اللوحة (إضافة الدروس ورفع الفيديو والمراجعة) مقيّدة بهذا النطاق فقط."} />
+        {isAdmin ? (
+          <p className="text-base font-black text-brand-900">اللغة الإنجليزية — ثانية ثانوي بكالوريا — الترم الأول والترم الثاني (كل الوحدات 1–10).</p>
+        ) : (
+          <ul className="space-y-2 text-base font-black text-brand-900">
+            {assignments.map((a, i) => (
+              <li key={i} className="row-item">
+                <span>{formatAssignments([a])}</span>
+                <span className="badge-gold">{a.term === 1 ? "الوحدات 1–5" : "الوحدات 6–10"}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {assignedTerms.length > 1 && (
+          <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="اختيار الترم">
+            <button type="button" onClick={() => setTermTab("all")} className={termTab === "all" ? "btn-primary px-4 py-2 text-sm" : "btn-ghost px-4 py-2 text-sm"}>كل الترمين</button>
+            <button type="button" onClick={() => setTermTab(1)} className={termTab === 1 ? "btn-primary px-4 py-2 text-sm" : "btn-ghost px-4 py-2 text-sm"}>{TERM_LABEL[1]} — الوحدات 1–5</button>
+            <button type="button" onClick={() => setTermTab(2)} className={termTab === 2 ? "btn-primary px-4 py-2 text-sm" : "btn-ghost px-4 py-2 text-sm"}>{TERM_LABEL[2]} — الوحدات 6–10</button>
+          </div>
+        )}
       </section>
 
       {/* ===== بطاقة صلاحيات المعلم ===== */}
@@ -104,8 +152,8 @@ export default function TeacherPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            addLesson({ unitId, titleEn: titleEn.trim(), titleAr: titleAr.trim(), summary: summary.trim(), videoUrl: videoUrl.trim(), videoMinutes: videoMinutes.trim() || "5–10 دقائق", createdBy: user.email });
-            const unitTitle = ALL_UNITS.find((u) => u.id === unitId)?.titleEn ?? unitId;
+            addLesson({ unitId: addUnitId, titleEn: titleEn.trim(), titleAr: titleAr.trim(), summary: summary.trim(), videoUrl: videoUrl.trim(), videoMinutes: videoMinutes.trim() || "5–10 دقائق", createdBy: user.email });
+            const unitTitle = ALL_UNITS.find((u) => u.id === addUnitId)?.titleEn ?? addUnitId;
             setLessonMsg(`تمت إضافة الدرس «${titleEn.trim()}» — ظهر دلوقتي في صفحة الوحدة (${unitTitle}).`);
             setTitleEn(""); setTitleAr(""); setSummary(""); setVideoUrl(""); setVideoMinutes("");
             setRefresh((r) => r + 1);
@@ -113,8 +161,8 @@ export default function TeacherPage() {
           className="grid gap-3 md:grid-cols-2"
         >
           <label className="text-sm font-black text-brand-900">الوحدة
-            <select value={unitId} onChange={(e) => setUnitId(e.target.value)} className="input mt-1 w-full">
-              {ALL_UNITS.map((u) => (
+            <select value={addUnitId} onChange={(e) => setUnitId(e.target.value)} className="input mt-1 w-full">
+              {visibleUnits.map((u) => (
                 <option key={u.id} value={u.id}>{u.titleAr} — {u.titleEn}</option>
               ))}
             </select>
@@ -154,7 +202,7 @@ export default function TeacherPage() {
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            const unit = ALL_UNITS.find((u) => u.id === uploadUnitId);
+            const unit = ALL_UNITS.find((u) => u.id === uploadUnitIdEffective);
             const lesson = unit?.lessons.find((l) => l.id === uploadLessonId);
             if (!lesson) { setUploadMsg("اختار الدرس أولًا."); return; }
             setUploadMsg("");
@@ -169,7 +217,7 @@ export default function TeacherPage() {
               const res = await uploadLessonVideo(uploadFile, uploadLessonId);
               setUploading(false);
               if (!res.ok) { setUploadMsg(res.error ?? "تعذّر رفع الفيديو."); return; }
-              saveTeacherVideo({ unitId: uploadUnitId, lessonId: uploadLessonId, lessonTitle: lesson.titleEn, videoUrl: res.url, storagePath: res.path, status: "uploaded", createdBy: user.email });
+              saveTeacherVideo({ unitId: uploadUnitIdEffective, lessonId: uploadLessonId, lessonTitle: lesson.titleEn, videoUrl: res.url, storagePath: res.path, status: "uploaded", createdBy: user.email });
               setUploadedUrl(res.url ?? "");
               setUploadMsg(`تم رفع الفيديو بنجاح وربطه بدرس «${lesson.titleEn}» — يظهر مشغَّلًا في صفحة الدرس فورًا.`);
               setUploadFile(null);
@@ -178,7 +226,7 @@ export default function TeacherPage() {
             }
             // تسجيل رابط فيديو فقط — يعمل حتى من دون Supabase.
             if (uploadLink.trim()) {
-              saveTeacherVideo({ unitId: uploadUnitId, lessonId: uploadLessonId, lessonTitle: lesson.titleEn, videoUrl: uploadLink.trim(), status: "link", createdBy: user.email });
+              saveTeacherVideo({ unitId: uploadUnitIdEffective, lessonId: uploadLessonId, lessonTitle: lesson.titleEn, videoUrl: uploadLink.trim(), status: "link", createdBy: user.email });
               setUploadedUrl(uploadLink.trim());
               setUploadMsg(`تم حفظ رابط الفيديو وربطه بدرس «${lesson.titleEn}» — يظهر مشغَّلًا في صفحة الدرس فورًا.`);
               setUploadLink("");
@@ -191,7 +239,7 @@ export default function TeacherPage() {
         >
           <label className="text-sm font-black text-brand-900">الوحدة
             <select
-              value={uploadUnitId}
+              value={uploadUnitIdEffective}
               onChange={(e) => {
                 const u = ALL_UNITS.find((x) => x.id === e.target.value);
                 setUploadUnitId(e.target.value);
@@ -199,14 +247,14 @@ export default function TeacherPage() {
               }}
               className="input mt-1 w-full"
             >
-              {ALL_UNITS.map((u) => (
+              {visibleUnits.map((u) => (
                 <option key={u.id} value={u.id}>{u.titleAr} — {u.titleEn}</option>
               ))}
             </select>
           </label>
           <label className="text-sm font-black text-brand-900">الدرس
             <select value={uploadLessonId} onChange={(e) => setUploadLessonId(e.target.value)} className="input mt-1 w-full" required>
-              {(ALL_UNITS.find((u) => u.id === uploadUnitId)?.lessons ?? []).map((l) => (
+              {(ALL_UNITS.find((u) => u.id === uploadUnitIdEffective)?.lessons ?? []).map((l) => (
                 <option key={l.id} value={l.id}>{l.titleEn} — {l.titleAr}</option>
               ))}
             </select>
@@ -253,10 +301,10 @@ export default function TeacherPage() {
       {/* ===== زر مراجعة المعلم — كل محتوى المقرر ===== */}
       <section className="rounded-3xl border-2 border-gold-400 bg-amber-50/60 p-6 shadow-lift md:p-8">
         <span className="badge-gold">🔍 زر مراجعة المعلم للمحتوى</span>
-        <h2 className="mt-2 text-2xl font-black text-brand-900 md:text-3xl">مراجعة كل محتوى المقرر</h2>
-        <p className="mt-1 font-bold text-muted">لكل عنصر ثلاثة أزرار: اعتماد، أو طلب تعديلات، أو «✓ تمت المراجعة» للعنصر الذي راجعته كاملًا — وملاحظة للمساعد (اختياري). القائمة تشمل كل درس (الملخص، نص القراءة، صور الشروح، بنك الأسئلة، الاختبار التفاعلي، سؤال JRE، الواجب المنزلي)، والتقييم الأسبوعي واختبار الوحدة، وملخص القصة وأسئلتها. راجع كل عنصر قبل أن يعتمد نهائيًا في المنصة.</p>
+        <h2 className="mt-2 text-2xl font-black text-brand-900 md:text-3xl">مراجعة محتوى مقرراتك</h2>
+        <p className="mt-1 font-bold text-muted">القائمة أدناه مقيّدة بنطاق تخصيصك ({isAdmin ? "الإدارة ترى كل المحتوى" : formatAssignments(assignments)}) — لكل عنصر ثلاثة أزرار: اعتماد، أو طلب تعديلات، أو «✓ تمت المراجعة» للعنصر الذي راجعته كاملًا — وملاحظة للمساعد (اختياري). القائمة تشمل كل درس (الملخص، نص القراءة، صور الشروح، بنك الأسئلة، الاختبار التفاعلي، سؤال JRE، الواجب المنزلي)، والتقييم الأسبوعي واختبار الوحدة، وملخص القصة وأسئلتها. راجع كل عنصر قبل أن يعتمد نهائيًا في المنصة.</p>
         <div className="mt-5 space-y-3">
-          {reviewItems.map((item) => {
+          {visibleReviewItems.map((item) => {
             const st = statusOf(item.id);
             return (
               <div key={item.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">

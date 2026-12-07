@@ -18,8 +18,13 @@ create table if not exists public.profiles (
   display_name text not null default '',
   phone text not null default '',
   role text not null default 'student' check (role in ('student','teacher','admin')),
+  -- تخصيص المعلم بالمقرر والترم: قائمة JSON بعناصر { courseId, term }،
+  -- مثل [{"courseId":"english-2nd-baccalaureate","term":1}] — فارغة = التخصيص الافتراضي (الإنجليزية + الترم الأول).
+  assignments jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now()
 );
+-- للمشاريع المنشأة قبل هذا العمود (إعادة تشغيل آمنة):
+alter table public.profiles add column if not exists assignments jsonb not null default '[]'::jsonb;
 alter table public.profiles enable row level security;
 drop policy if exists "Profiles public read" on public.profiles;
 create policy "Profiles public read" on public.profiles for select using (true);

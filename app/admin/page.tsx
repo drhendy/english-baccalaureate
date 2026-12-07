@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 import { SectionHead, StatCard, reviewBadgeClass, reviewStatusLabel, useUser } from "../../components/ui";
-import { ALL_UNITS } from "../../lib/data";
-import { listUsers, listPayments, listEnrollments, listCodes, stats, setRole, createTeacherAccount, addLesson, editLesson, deleteLesson, listLessons, isLessonHidden, isUnitHidden, setLessonHidden, setUnitHidden, teacherReviewItems, listReviews, setReview, activateCode, type Role, type CustomLesson } from "../../lib/store";
+import { ALL_UNITS, TEACHER_COURSES, ENGLISH_COURSE_ID, TERM_LABEL, formatAssignments, type TeacherAssignment } from "../../lib/data";
+import { listUsers, listPayments, listEnrollments, listCodes, stats, setRole, createTeacherAccount, setTeacherAssignments, teacherAssignments, addLesson, editLesson, deleteLesson, deleteUser, listLessons, isLessonHidden, isUnitHidden, setLessonHidden, setUnitHidden, teacherReviewItems, listReviews, setReview, activateCode, type Role, type CustomLesson } from "../../lib/store";
 
 export default function AdminPage() {
   const user = useUser();
@@ -11,9 +11,46 @@ export default function AdminPage() {
   const [tEmail, setTEmail] = useState("");
   const [tPhone, setTPhone] = useState("");
   const [tPass, setTPass] = useState("");
+  // تخصيص المعلم بالمقرر والترم عند الإنشاء (الافتراضي: الإنجليزية + الترم الأول).
+  const [tCourse, setTCourse] = useState(ENGLISH_COURSE_ID);
+  const [tTerm1, setTTerm1] = useState(true);
+  const [tTerm2, setTTerm2] = useState(false);
   const [tMsg, setTMsg] = useState("");
-  const [createdTeacher, setCreatedTeacher] = useState<{ name: string; email: string; pass: string } | null>(null);
+  const [createdTeacher, setCreatedTeacher] = useState<{ name: string; email: string; pass: string; assignments: TeacherAssignment[] } | null>(null);
+  // تعديل تخصيص معلم موجود — مسودة لكل معلم (المقرر + الترمين) ورسالة حفظ.
+  const [assignDraft, setAssignDraft] = useState<Record<string, { courseId: string; term1: boolean; term2: boolean }>>({});
+  const [assignMsg, setAssignMsg] = useState<Record<string, string>>({});
   const [copyMsg, setCopyMsg] = useState("");
+  // الإرسال المباشر لإيميل المعلم عبر Gmail SMTP.
+  const [sendingInvite, setSendingInvite] = useState(false);
+  const [sendInviteMsg, setSendInviteMsg] = useState("");
+  const [inviteNotConfigured, setInviteNotConfigured] = useState(false);
+  const sendInviteEmail = async () => {
+    if (!createdTeacher || sendingInvite) return;
+    setSendingInvite(true);
+    setSendInviteMsg("");
+    setInviteNotConfigured(false);
+    try {
+      const res = await fetch("/api/send-teacher-invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: createdTeacher.email, name: createdTeacher.name, email: createdTeacher.email, password: createdTeacher.pass, assignments: createdTeacher.assignments }),
+      });
+      const data = await res.json().catch(() => ({} as { error?: string; message?: string }));
+      if (res.ok && data.ok) {
+        setSendInviteMsg(`✅ تم إرسال الإيميل بنجاح إلى ${createdTeacher.email}`);
+      } else if (data.error === "email_not_configured") {
+        setInviteNotConfigured(true);
+        setSendInviteMsg(data.message ?? "الإرسال المباشر غير مفعّل — فعّل بريد Gmail من الإعدادات.");
+      } else {
+        setSendInviteMsg(data.message ?? "تعذّر إرسال الإيميل — حاول مرة أخرى.");
+      }
+    } catch {
+      setSendInviteMsg("تعذّر الاتصال بالخادم — تحقق من الاتصال وحاول مرة أخرى.");
+    } finally {
+      setSendingInvite(false);
+    }
+  };
   // إدارة المقررات — نموذج إضافة درس + تعديل درس مضاف.
   const [newLesson, setNewLesson] = useState({ unitId: "unit-1", titleEn: "", titleAr: "", summary: "", videoUrl: "", videoMinutes: "5–10 دقائق" });
   const [lessonMsg, setLessonMsg] = useState("");
@@ -42,13 +79,15 @@ export default function AdminPage() {
   };
 
   // نص رسالة الدعوة الجاهزة ببيانات دخول المعلم — للنسخ أو للإرسال بالإيميل.
-  const inviteText = (t: { name: string; email: string; pass: string }) => {
+  const inviteText = (t: { name: string; email: string; pass: string; assignments?: TeacherAssignment[] }) => {
     const loginUrl = `${typeof window !== "undefined" ? window.location.origin : "https://english-baccalaureate.vercel.app"}/login`;
+    const assignmentLine = t.assignments?.length ? `المقرر: ${formatAssignments(t.assignments)}` : "";
     return [
       `أهلًا ${t.name}،`,
       "",
       "تم إنشاء حسابك كمعلم على منصة «بكالوريا برو» — منصة تعليم الإنجليزي لثانية ثانوي نظام البكالوريا.",
       "",
+      ...(assignmentLine ? [assignmentLine, ""] : []),
       "بيانات دخولك:",
       `• رابط الدخول: ${loginUrl}`,
       `• البريد الإلكتروني: ${t.email}`,
@@ -106,18 +145,24 @@ export default function AdminPage() {
           <p className="mt-1 text-sm font-bold text-muted">
             حساب المعلم الواحد للدكتور نفسه — يُنشأ من هنا فقط ومفعّلًا مباشرة لأن الإدارة تحققت من بريده بنفسها،
             ويقدر يدخل فورًا من «دخول معلم» في /login بلا انتظار بريد تأكيد. المعلم لا يستطيع إنشاء حسابه بنفسه إطلاقًا؛
-            صفحة إنشاء الحساب (/signup) للطلاب فقط. وبعد الإنشاء تظهر بطاقة بيانات الدخول — أرسلها للمعلم على بريده
+            صفحة إنشاء الحساب (/signup) للطلاب فقط. وعند الإنشاء خصّص معه المقرر والترم (الأول أم الثاني أو الترمين معًا)
+            لربطه بالمقرر الدراسي الذي سيشتغل عليه — وتقدر تغيّر التخصيص لاحقًا من قائمة المستخدمين أدناه. وبعد الإنشاء تظهر بطاقة بيانات الدخول — أرسلها للمعلم على بريده
             بزر «إرسال بالإيميل» أو انسخ الرسالة وأرسلها له.
           </p>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              const created = { name: tName.trim(), email: tEmail.trim().toLowerCase(), pass: tPass };
-              const res = await createTeacherAccount(tName, tEmail, tPhone, tPass);
+              const assignments: TeacherAssignment[] = [];
+              if (tTerm1) assignments.push({ courseId: tCourse, term: 1 });
+              if (tTerm2) assignments.push({ courseId: tCourse, term: 2 });
+              const created = { name: tName.trim(), email: tEmail.trim().toLowerCase(), pass: tPass, assignments };
+              const res = await createTeacherAccount(tName, tEmail, tPhone, tPass, assignments);
               if (res.ok) {
                 setCreatedTeacher(created);
                 setCopyMsg("");
-                setTMsg(`تم إنشاء حساب المعلم «${created.name}» (${created.email}) — يقدر يدخل دلوقتي من «دخول معلم» في /login.`);
+                setSendInviteMsg("");
+                setInviteNotConfigured(false);
+                setTMsg(`تم إنشاء حساب المعلم «${created.name}» (${created.email}) — ${formatAssignments(assignments)} — يقدر يدخل دلوقتي من «دخول معلم» في /login.`);
                 setTName(""); setTEmail(""); setTPhone(""); setTPass("");
                 setRefresh((r) => r + 1);
               } else {
@@ -133,6 +178,25 @@ export default function AdminPage() {
               <input value={tPass} onChange={(e) => setTPass(e.target.value)} placeholder="كلمة المرور (6 أحرف على الأقل)" type="text" dir="ltr" className="input flex-1" required />
               <button type="button" className="btn-ghost shrink-0" onClick={genTeacherPass}>🔑 توليد كلمة مرور</button>
             </div>
+            <label className="text-sm font-black text-brand-900">المقرر الذي سيشتغل عليه
+              <select value={tCourse} onChange={(e) => setTCourse(e.target.value)} className="input mt-1 w-full">
+                {TEACHER_COURSES.map((c) => (
+                  <option key={c.id} value={c.id}>{c.title}</option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs font-bold text-muted">مقررات أخرى قريبًا — حاليًا الإنجليزية فقط.</span>
+            </label>
+            <fieldset className="rounded-2xl border-2 border-slate-200 bg-white p-3">
+              <legend className="px-1 text-sm font-black text-brand-900">الترم (اختر ترمًا واحدًا أو الترمين)</legend>
+              <label className="flex items-center gap-2 text-sm font-bold">
+                <input type="checkbox" checked={tTerm1} onChange={(e) => setTTerm1(e.target.checked)} className="h-4 w-4 accent-brand-700" />
+                {TERM_LABEL[1]} — الوحدات 1–5
+              </label>
+              <label className="mt-2 flex items-center gap-2 text-sm font-bold">
+                <input type="checkbox" checked={tTerm2} onChange={(e) => setTTerm2(e.target.checked)} className="h-4 w-4 accent-brand-700" />
+                {TERM_LABEL[2]} — الوحدات 6–10
+              </label>
+            </fieldset>
             <button className="btn-primary md:col-span-2">إنشاء حساب المعلم</button>
           </form>
           {tMsg && <p className="mt-3 text-sm font-black text-brand-800">{tMsg}</p>}
@@ -140,6 +204,7 @@ export default function AdminPage() {
             <div className="mt-4 rounded-2xl border-2 border-brand-600 bg-white p-4">
               <h4 className="text-base font-black text-brand-900">📩 بيانات دخول المعلم — أرسلها له</h4>
               <dl className="mt-3 space-y-2 text-sm font-bold">
+                <div className="row-item"><span>المقرر</span><span>{formatAssignments(createdTeacher.assignments)}</span></div>
                 <div className="row-item"><span>رابط الدخول</span><span dir="ltr" className="text-brand-700">{`${typeof window !== "undefined" ? window.location.origin : "https://english-baccalaureate.vercel.app"}/login`}</span></div>
                 <div className="row-item"><span>البريد الإلكتروني</span><span dir="ltr">{createdTeacher.email}</span></div>
                 <div className="row-item"><span>كلمة المرور</span><span dir="ltr" className="font-black text-brand-800">{createdTeacher.pass}</span></div>
@@ -157,30 +222,103 @@ export default function AdminPage() {
                     }
                   }}
                 >📋 نسخ الرسالة</button>
-                <a
+                <button
+                  type="button"
                   className="btn-gold"
-                  href={`mailto:${createdTeacher.email}?subject=${encodeURIComponent("بيانات دخولك كمعلم على منصة بكالوريا برو")}&body=${encodeURIComponent(inviteText(createdTeacher))}`}
-                >✉️ إرسال بالإيميل</a>
+                  onClick={sendInviteEmail}
+                  disabled={sendingInvite}
+                >{sendingInvite ? "جارٍ الإرسال…" : "✉️ إرسال بالإيميل"}</button>
+                {inviteNotConfigured && (
+                  <a
+                    className="btn-ghost"
+                    href={`mailto:${createdTeacher.email}?subject=${encodeURIComponent("بيانات دخولك كمعلم على منصة بكالوريا برو")}&body=${encodeURIComponent(inviteText(createdTeacher))}`}
+                  >📬 فتح بريدي لإرسالها يدويًا</a>
+                )}
               </div>
               {copyMsg && <p className="mt-2 text-sm font-black text-brand-800">{copyMsg}</p>}
+              {sendInviteMsg && <p className="mt-2 text-sm font-black text-brand-800">{sendInviteMsg}</p>}
+              {inviteNotConfigured && (
+                <p className="mt-2 text-sm font-black leading-7 text-amber-700">
+                  الإرسال المباشر يحتاج إعداد Gmail: فعّل التحقق بخطوتين في حساب Google ثم أنشئ كلمة مرور تطبيقات
+                  (App passwords) وضعها في متغيرات البيئة GMAIL_USER وGMAIL_APP_PASSWORD في Vercel — وحتى تُضبط
+                  المتغيرات يبقى زر «فتح بريدي لإرسالها يدويًا» هو البديل.
+                </p>
+              )}
               <p className="mt-3 text-xs font-bold leading-6 text-muted">
-                المنصة نفسها بلا خدمة بريد فلا ترسل إيميلًا تلقائيًا ببيانات الدخول — الإرسال يتم من بريد الإدارة
-                بالزر «إرسال بالإيميل» أو بنسخ الرسالة. وإن فُعّل Supabase لاحقًا يصل المعلم أيضًا بريد تأكيد
-                من Supabase عند أول دخول (الترحيل الحالي).
+                زر «إرسال بالإيميل» يرسل الإيميل مباشرةً من المنصة عبر بريد Gmail الخاص بالإدارة وفيه تفعيل الحساب
+                وبيانات الدخول، بعد ضبط متغيري GMAIL_USER وGMAIL_APP_PASSWORD في Vercel. وإن فُعّل Supabase لاحقًا
+                يصل المعلم أيضًا بريد تأكيد من Supabase عند أول دخول (الترحيل الحالي).
               </p>
             </div>
           )}
         </div>
         <ul className="mt-4 space-y-2 text-sm font-bold">
-          {users.map((u) => (
-            <li key={u.id} className="row-item">
-              <span>{u.name} — {u.email} — {u.role}</span>
-              <span className="flex gap-2">
-                <button onClick={() => promote(u.email, "teacher")} className="btn-warn px-3 py-1 text-sm">اجعله معلمًا</button>
-                <button onClick={() => promote(u.email, "student")} className="btn-ghost px-3 py-1 text-sm">طالب</button>
-              </span>
-            </li>
-          ))}
+          {users.map((u) => {
+            const isTeacher = u.role === "teacher";
+            const current = isTeacher ? teacherAssignments(u) : [];
+            const draft = assignDraft[u.email] ?? {
+              courseId: current[0]?.courseId ?? ENGLISH_COURSE_ID,
+              term1: current.some((a) => a.term === 1),
+              term2: current.some((a) => a.term === 2),
+            };
+            const setDraft = (patch: Partial<typeof draft>) =>
+              setAssignDraft((d) => ({ ...d, [u.email]: { ...draft, ...patch } }));
+            return (
+              <li key={u.id} className="rounded-2xl border border-slate-200 bg-white p-3">
+                <div className="row-item">
+                  <span>{u.name} — {u.email} — {u.role}{isTeacher ? ` — ${formatAssignments(current)}` : ""}</span>
+                  <span className="flex gap-2">
+                    <button onClick={() => promote(u.email, "teacher")} className="btn-warn px-3 py-1 text-sm">اجعله معلمًا</button>
+                    <button onClick={() => promote(u.email, "student")} className="btn-ghost px-3 py-1 text-sm">طالب</button>
+                    {isTeacher && (
+                      <button
+                        onClick={() => {
+                          if (!window.confirm(`متأكد إنك عايز تحذف حساب المعلم «${u.name}» (${u.email})؟ مش هيقدر يدخل تاني ولا ينشئ حساب بنفس البريد، والمحتوى اللي عمله (دروس وفيديوهات) هيفضل موجود.`)) return;
+                          const res = deleteUser(u.email);
+                          setAssignMsg((m) => ({ ...m, [u.email]: res.ok ? `تم حذف حساب المعلم «${u.name}» — لن يستطيع الدخول مجددًا.` : (res.error ?? "تعذّر الحذف.") }));
+                          if (res.ok) setRefresh((r) => r + 1);
+                        }}
+                        className="rounded-xl bg-red-600 px-3 py-1 text-sm font-bold text-white hover:bg-red-700"
+                      >🗑️ حذف المعلم</button>
+                    )}
+                  </span>
+                </div>
+                {isTeacher && (
+                  <div className="mt-3 rounded-xl bg-brand-50/70 p-3">
+                    <p className="text-xs font-black text-brand-900">تخصيص المعلم بالمقرر والترم:</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      <select value={draft.courseId} onChange={(e) => setDraft({ courseId: e.target.value })} className="input w-auto flex-1">
+                        {TEACHER_COURSES.map((c) => (
+                          <option key={c.id} value={c.id}>{c.title}</option>
+                        ))}
+                      </select>
+                      <label className="flex items-center gap-1.5 text-sm font-bold">
+                        <input type="checkbox" checked={draft.term1} onChange={(e) => setDraft({ term1: e.target.checked })} className="h-4 w-4 accent-brand-700" />
+                        {TERM_LABEL[1]}
+                      </label>
+                      <label className="flex items-center gap-1.5 text-sm font-bold">
+                        <input type="checkbox" checked={draft.term2} onChange={(e) => setDraft({ term2: e.target.checked })} className="h-4 w-4 accent-brand-700" />
+                        {TERM_LABEL[2]}
+                      </label>
+                      <button
+                        type="button"
+                        className="btn-primary px-3 py-1.5 text-sm"
+                        onClick={() => {
+                          const next: TeacherAssignment[] = [];
+                          if (draft.term1) next.push({ courseId: draft.courseId, term: 1 });
+                          if (draft.term2) next.push({ courseId: draft.courseId, term: 2 });
+                          const res = setTeacherAssignments(u.email, next);
+                          setAssignMsg((m) => ({ ...m, [u.email]: res.ok ? `تم حفظ التخصيص: ${formatAssignments(next)}` : (res.error ?? "تعذّر الحفظ.") }));
+                          if (res.ok) setRefresh((r) => r + 1);
+                        }}
+                      >حفظ التخصيص</button>
+                    </div>
+                    {assignMsg[u.email] && <p className="mt-2 text-xs font-black text-brand-800">{assignMsg[u.email]}</p>}
+                  </div>
+                )}
+              </li>
+            );
+          })}
           {users.length === 0 && <li className="font-bold text-muted">لا يوجد مستخدمون بعد.</li>}
         </ul>
       </section>
